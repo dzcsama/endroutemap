@@ -1,8 +1,5 @@
 var selectedId = "";
 var selectedName = "";
-var stream = null;
-var grabTimer = null;
-var frameHash = "";
 var video = document.createElement("video");
 var canvas = document.createElement("canvas");
 var canvasCtx = canvas.getContext("2d", { willReadFrequently: true });
@@ -57,17 +54,6 @@ function refresh() {
 
 windows.addEventListener("change", rememberSelection);
 
-function stopStream() {
-  frameHash = "";
-  if (grabTimer) clearTimeout(grabTimer);
-  grabTimer = null;
-  if (stream) {
-    stream.getTracks().forEach(function (track) { track.stop(); });
-    stream = null;
-  }
-  video.srcObject = null;
-}
-
 function sampleHash() {
   var data = canvasCtx.getImageData(0, 0, canvas.width, canvas.height).data;
   var hash = 0;
@@ -75,12 +61,7 @@ function sampleHash() {
   return String(hash);
 }
 
-function grabFrame() {
-  if (!stream) return;
-  if (!video.videoWidth) {
-    grabTimer = setTimeout(grabFrame, 400);
-    return;
-  }
+function readFrame(frameHash) {
   var scale = Math.min(1, 960 / video.videoWidth);
   var width = Math.max(1, Math.round(video.videoWidth * scale));
   var height = Math.max(1, Math.round(video.videoHeight * scale));
@@ -91,40 +72,27 @@ function grabFrame() {
   var payload = hash === frameHash
     ? { same: true, width: width, height: height }
     : { png: canvas.toDataURL("image/png"), width: width, height: height };
-  frameHash = hash;
-  desk.frame(payload).then(function (wait) {
-    if (!stream) return;
-    grabTimer = setTimeout(grabFrame, wait || 1000);
-  }).catch(function () {
-    if (!stream) return;
-    grabTimer = setTimeout(grabFrame, 2000);
-  });
+  return { hash, payload };
 }
 
-function beginCapture() {
-  stopStream();
-  windows.classList.add("is-hidden");
-  desk.arm(selectedId, selectedName);
-  navigator.mediaDevices.getDisplayMedia({ video: true, audio: false }).then(function (media) {
-    stream = media;
-    video.srcObject = media;
-    var track = media.getVideoTracks()[0];
-    if (track) {
-      track.addEventListener("ended", function () {
-        stopStream();
-        statusLine.textContent = "窗口采集中断. 来源: " + selectedName;
-      });
-    }
-    return video.play();
-  }).then(function () {
-    grabFrame();
-  }).catch(function (err) {
-    stopStream();
-    windows.classList.remove("is-hidden");
-    desk.stop();
-    statusLine.textContent = "没有采到 " + selectedName + ". " + (err && err.message ? err.message : "");
-  });
+function stopCapture() {
+  capture.stop();
+  windows.classList.remove("is-hidden");
+  desk.stop();
 }
+
+var capture = createCapture({
+  video,
+  readFrame,
+  open: () => navigator.mediaDevices.getDisplayMedia({ video: true, audio: false }),
+  send: payload => desk.frame(payload),
+  onEnd(name, error) {
+    stopCapture();
+    statusLine.textContent = error
+      ? "没有采到 " + name + ". " + error.message
+      : "窗口采集中断. 来源: " + name;
+  }
+});
 
 document.getElementById("refresh").addEventListener("click", refresh);
 document.getElementById("start").addEventListener("click", function () {
@@ -133,13 +101,11 @@ document.getElementById("start").addEventListener("click", function () {
     statusLine.textContent = "还没有选择窗口.";
     return;
   }
-  beginCapture();
+  windows.classList.add("is-hidden");
+  desk.arm(selectedId, selectedName);
+  capture.start(selectedName);
 });
-document.getElementById("stop").addEventListener("click", function () {
-  stopStream();
-  windows.classList.remove("is-hidden");
-  desk.stop();
-});
+document.getElementById("stop").addEventListener("click", stopCapture);
 document.getElementById("debug-open").addEventListener("click", function () { desk.openDebug(); });
 
 var map = document.getElementById("map");

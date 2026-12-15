@@ -14,13 +14,7 @@
     { type: "", label: "擦除", className: "tool-clear" }
   ];
 
-  var state = {
-    data: null,
-    floor: 1,
-    tool: "E",
-    marks: {},
-    focusId: ""
-  };
+  var model, state;
 
   var layerBar = document.querySelector(".layer-bar");
   var toolBar = document.querySelector(".tool-bar");
@@ -29,49 +23,6 @@
   var mapView = document.querySelector(".map-view");
   var markNote = document.querySelector(".mark-note");
 
-  function floorData() {
-    var floors = state.data.floors;
-    for (var i = 0; i < floors.length; i++) {
-      if (floors[i].floor === state.floor) return floors[i];
-    }
-    return floors[0];
-  }
-
-  function markList() {
-    return Object.keys(state.marks).map(function (key) {
-      var parts = key.split(",");
-      return { dc: Number(parts[0]), dr: Number(parts[1]), type: state.marks[key] };
-    });
-  }
-
-  function hits() {
-    return MapMatch.matchFloor(floorData().layouts, markList());
-  }
-
-  function setFloor(floor) {
-    state.floor = floor;
-    state.marks = {};
-    state.focusId = "";
-    render();
-  }
-
-  function setTool(type) {
-    if (type === "B" && state.floor !== 1) return;
-    state.tool = type;
-    renderTools();
-  }
-
-  function paint(dc, dr) {
-    if (dc === 0 && dr === 0) return;
-    var key = dc + "," + dr;
-    if (!state.tool) {
-      delete state.marks[key];
-    } else {
-      state.marks[key] = state.tool;
-    }
-    render();
-  }
-
   function renderLayers() {
     layerBar.innerHTML = "";
     [1, 2, 4].forEach(function (floor) {
@@ -79,7 +30,7 @@
       button.type = "button";
       button.className = "layer-btn" + (floor === state.floor ? " is-on" : "");
       button.textContent = "第" + floor + "层";
-      button.addEventListener("click", function () { setFloor(floor); });
+      button.addEventListener("click", function () { model.setFloor(floor); render(); });
       layerBar.appendChild(button);
     });
   }
@@ -91,12 +42,12 @@
       button.type = "button";
       button.className = "tool-btn " + tool.className;
       if (state.tool === tool.type) button.classList.add("is-on");
-      if (tool.type === "B" && state.floor !== 1) {
+      if (!model.canUse(tool.type)) {
         button.disabled = true;
         button.classList.add("is-off");
       }
       button.textContent = tool.label;
-      button.addEventListener("click", function () { setTool(tool.type); });
+      button.addEventListener("click", function () { model.setTool(tool.type); renderTools(); });
       toolBar.appendChild(button);
     });
   }
@@ -219,7 +170,8 @@
         button.dataset.dr = String(r);
         button.addEventListener("click", function (event) {
           var target = event.currentTarget;
-          paint(Number(target.dataset.dc), Number(target.dataset.dr));
+          model.paint(Number(target.dataset.dc), Number(target.dataset.dr));
+          render();
         });
         wrap.appendChild(button);
       }
@@ -240,10 +192,10 @@
     markNote.textContent = "已标: " + text + "." + path;
   }
 
-  function renderMaps(list, hitIds) {
+  function renderMaps(layouts, hitIds) {
     mapView.innerHTML = "";
-    floorData().layouts.forEach(function (layout) {
-      var missed = !hitIds[layout.id];
+    layouts.forEach(function (layout) {
+      var missed = !hitIds.has(layout.id);
       var card = document.createElement("button");
       card.type = "button";
       card.className = "map-card";
@@ -262,11 +214,11 @@
     });
   }
 
-  function renderResults(list) {
+  function renderResults({ hits: list, layouts, marks }) {
     resultList.innerHTML = "";
     var head = document.createElement("p");
     head.className = "result-head";
-    if (!markList().length) head.textContent = "还没标记. 这一层 " + floorData().layouts.length + " 张都可能.";
+    if (!marks.length) head.textContent = "还没标记. 这一层 " + layouts.length + " 张都可能.";
     else if (!list.length) head.textContent = "没有对上的地图. 请检查层或标记.";
     else head.textContent = "对上 " + list.length + " 张.";
     resultList.appendChild(head);
@@ -302,25 +254,18 @@
   function render() {
     renderLayers();
     renderTools();
-    var list = hits();
-    var hitIds = {};
-    list.forEach(function (layout) { hitIds[layout.id] = true; });
-    var focus = state.focusId && hitIds[state.focusId] ? state.focusId : (list[0] ? list[0].id : "");
-    state.focusId = focus;
-    var layout = null;
-    floorData().layouts.forEach(function (item) {
-      if (item.id === focus) layout = item;
-    });
-    renderBoard(layout);
-    renderNote(markList(), layout);
-    renderMaps(list, hitIds);
-    renderResults(list);
+    const result = model.resolve();
+    renderBoard(result.focus);
+    renderNote(result.marks, result.focus);
+    renderMaps(result.layouts, result.hitIds);
+    renderResults(result);
   }
 
   fetch("data/layouts.json")
     .then(function (res) { return res.json(); })
     .then(function (data) {
-      state.data = data;
+      model = createMapModel(data, MapMatch);
+      state = model.state;
       render();
     })
     .catch(function () {
