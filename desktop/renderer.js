@@ -56,18 +56,22 @@ windows.addEventListener("change", rememberSelection);
 
 function sampleHash() {
   var data = canvasCtx.getImageData(0, 0, canvas.width, canvas.height).data;
-  var hash = 0;
-  for (var i = 0; i < data.length; i += 64) hash = (hash + data[i] * (i + 1)) >>> 0;
-  return String(hash);
+  const pixels = new Uint32Array(data.buffer, data.byteOffset, data.length / 4);
+  let hash = 2166136261;
+  for (let i = 0; i < pixels.length; i++) hash = Math.imul(hash ^ pixels[i], 16777619);
+  return canvas.width + "x" + canvas.height + "/" + hash;
 }
 
-function readFrame(frameHash) {
-  var scale = Math.min(1, 960 / video.videoWidth);
-  var width = Math.max(1, Math.round(video.videoWidth * scale));
-  var height = Math.max(1, Math.round(video.videoHeight * scale));
+function readFrame(frameHash, source = video) {
+  const w = source.videoWidth || source.width;
+  const h = source.videoHeight || source.height;
+  const scale = Math.min(1, 960 / w, 1200 / h);
+  const width = Math.max(1, Math.round(w * scale));
+  const height = Math.max(1, Math.round(h * scale));
   canvas.width = width;
   canvas.height = height;
-  canvasCtx.drawImage(video, 0, 0, width, height);
+  canvasCtx.imageSmoothingQuality = "high";
+  canvasCtx.drawImage(source, 0, 0, width, height);
   var hash = sampleHash();
   var payload = hash === frameHash
     ? { same: true, width: width, height: height }
@@ -75,7 +79,32 @@ function readFrame(frameHash) {
   return { hash, payload };
 }
 
+const picker = document.getElementById("image-file");
+const importButton = document.getElementById("import");
+let revision = 0;
+importButton.onclick = () => picker.click();
+picker.onchange = async () => {
+  const file = picker.files[0];
+  picker.value = "";
+  if (!file || importButton.disabled) return;
+  const current = ++revision;
+  showReport({map:false,text:"正在分析本地截图…"});
+  let bitmap;
+  try {
+    bitmap = await createImageBitmap(file);
+    if (current !== revision) return;
+    const {payload} = readFrame("",bitmap);
+    await desk.inspectImage(payload.png);
+  } catch {
+    if (current === revision) showReport({map:false,text:"无法分析截图，请选择完整的 PNG、JPEG 或 WebP 图片。"});
+  } finally {
+    bitmap?.close();
+  }
+};
+
 function stopCapture() {
+  revision++;
+  importButton.disabled = false;
   capture.stop();
   windows.classList.remove("is-hidden");
   desk.stop();
@@ -101,6 +130,8 @@ document.getElementById("start").addEventListener("click", function () {
     statusLine.textContent = "还没有选择窗口.";
     return;
   }
+  revision++;
+  importButton.disabled = true;
   windows.classList.add("is-hidden");
   desk.arm(selectedId, selectedName);
   capture.start(selectedName);
@@ -171,6 +202,7 @@ function drawLinks(links, cells) {
     var ux = dx / len;
     var uy = dy / len;
     var line = document.createElementNS(svg.namespaceURI, "line");
+    if (link.observed) line.classList.add("observed");
     line.setAttribute("x1", String(x1 + ux * gap));
     line.setAttribute("y1", String(y1 + uy * gap));
     line.setAttribute("x2", String(x2 - ux * gap));
@@ -180,27 +212,27 @@ function drawLinks(links, cells) {
 }
 
 var detail = document.getElementById("map-detail");
-var cycleTimer = null;
-
-function candidateIcons(node) {
-  var icons = [];
-  (node.candidates || []).forEach(function (name) {
-    if (ICON[name] && icons.indexOf(ICON[name]) < 0) icons.push(ICON[name]);
-  });
-  return icons;
-}
+let selectedCell = "";
+const oddsText = document.getElementById("odds-result");
+const defaultOdds = "选择事件查看可行分配占比，实际掉率未知。";
 
 function showDetail(node) {
-  if (!detail) return;
-  detail.innerHTML = "";
-  if (!node || node.label !== "未知") return;
-  candidateIcons(node).forEach(function (src) {
-    var img = document.createElement("img");
-    img.className = "detail-icon";
-    img.src = src;
-    img.alt = "";
-    detail.appendChild(img);
-  });
+  if (!node) {
+    detail.textContent = "点击节点查看依据和距起点的最短步数";
+    return;
+  }
+  const step = node.distance == null ? "距离未知" : "距起点 " + node.distance + " 步";
+  const title = document.createElement("strong");
+  title.textContent = node.label + "  ·  " + step;
+  const note = document.createElement("span");
+  note.textContent = "相对起点 (" + node.dc + ", " + node.dr + ")  ·  " + node.source +
+    (node.observed ? "" : "  ·  截图未读到该格");
+  detail.replaceChildren(title,note);
+  for (const group of node.groups || []) {
+    const row = document.createElement("div");
+    row.textContent = group.name + "  ·  " + group.list.join("、");
+    detail.appendChild(row);
+  }
 }
 
 /* 只把单独的诡秘未知拿来查. 凶戾不在这里. */
@@ -240,7 +272,6 @@ function paintOdds(eventName, marks) {
     cell.classList.add("is-odds");
     var img = cell.querySelector(".map-icon");
     if (img && src) {
-      img.classList.remove("is-cycle");
       img.src = src;
     }
     var badge = document.createElement("p");
@@ -253,6 +284,7 @@ function paintOdds(eventName, marks) {
 function showEvent(eventName) {
   var result = document.getElementById("odds-result");
   if (!lastMap) return;
+  const snapshot = lastMap;
   var slots = mysterySlots(lastMap);
   desk.odds({
     floor: lastMap.floor,
@@ -260,13 +292,13 @@ function showEvent(eventName) {
     slots: slots,
     event: eventName
   }).then(function (out) {
-    if (pickedEvent !== eventName) return;
+    if (snapshot !== lastMap || pickedEvent !== eventName) return;
     if (!out.ok) {
       result.textContent = out.reason;
       return;
     }
     paintOdds(eventName, out.marks || {});
-    result.textContent = "按本层还允许的分法均分, 不是公布掉率.";
+    result.textContent = eventName + "  ·  可行分配等权计算，实际掉率未知。";
   });
 }
 
@@ -285,6 +317,8 @@ function fillEventIcons(status) {
     var button = document.createElement("button");
     button.type = "button";
     button.className = "odds-pick";
+    button.title = name;
+    button.setAttribute("aria-label", name);
     if (name === pickedEvent) button.classList.add("is-on");
     var img = document.createElement("img");
     img.src = ICON[name];
@@ -299,22 +333,15 @@ function fillEventIcons(status) {
   if (pickedEvent) showEvent(pickedEvent);
 }
 
-function startCycle() {
-  if (cycleTimer) clearInterval(cycleTimer);
-  cycleTimer = setInterval(function () {
-    map.querySelectorAll(".map-icon.is-cycle").forEach(function (img) {
-      var list = (img.dataset.icons || "").split("|").filter(Boolean);
-      if (list.length < 2) return;
-      var at = (Number(img.dataset.at || 0) + 1) % list.length;
-      img.dataset.at = String(at);
-      img.src = list[at];
-    });
-  }, 900);
-}
-
 function drawMap(status) {
+  if (lastMap?.layoutId !== status.layoutId) {
+    selectedCell = "";
+    pickedEvent = "";
+    map.scrollLeft = 0;
+  }
   lastMap = status;
-  map.innerHTML = "";
+  map.replaceChildren();
+  oddsText.textContent = defaultOdds;
   showDetail(null);
   map.style.gridTemplateColumns = "repeat(" + (status.cols || 1) + ", 56px)";
   var svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -323,7 +350,8 @@ function drawMap(status) {
   var cells = {};
   (status.nodes || []).forEach(function (node) {
     if (node.c == null || node.r == null) return;
-    var cell = document.createElement("div");
+    var cell = document.createElement("button");
+    cell.type = "button";
     cell.className = "map-cell " + cellClass(node);
     cell.style.gridColumn = String(node.c + 1);
     cell.style.gridRow = String(node.r + 1);
@@ -340,16 +368,15 @@ function drawMap(status) {
       here.className = "map-player";
       cell.appendChild(here);
     } else if (node.label === "未知") {
-      var icons = candidateIcons(node);
-      if (icons.length) {
-        var turn = document.createElement("img");
-        turn.className = "map-icon is-cycle";
-        turn.src = icons[0];
-        turn.alt = "";
-        turn.dataset.icons = icons.join("|");
-        turn.dataset.at = "0";
-        cell.appendChild(turn);
-      }
+      const mystery = node.groups.length === 1 && node.groups[0].name === "诡秘";
+      const ferocity = node.groups.length === 1 && node.groups[0].name === "凶戾";
+      if (mystery || ferocity) {
+        const icon = document.createElement("img");
+        icon.className = "map-icon";
+        icon.src = mystery ? "icons/unknown-mystery.png" : "icons/unknown-ferocity.png";
+        icon.alt = "";
+        cell.appendChild(icon);
+      } else cell.textContent = "?";
     } else if (ICON[node.label]) {
       var img = document.createElement("img");
       img.className = "map-icon";
@@ -357,8 +384,21 @@ function drawMap(status) {
       img.alt = "";
       cell.appendChild(img);
     }
+    if (!cell.childNodes.length) cell.textContent = "?";
+    if (!node.observed) cell.classList.add("unseen");
+    const caption = document.createElement("span");
+    caption.className = "node-label";
+    caption.textContent = node.source === "规则推断" ? "推测·" + node.label :
+      node.label === "未知" ? node.candidates.length + " 个候选" : node.label;
+    cell.appendChild(caption);
+    cell.title = node.label + " · " + node.source + (node.observed ? "" : " · 未观测");
     cell.dataset.key = nodeKey(node);
+    if (cell.dataset.key === selectedCell) {
+      cell.classList.add("is-pick");
+      showDetail(node);
+    }
     cell.addEventListener("click", function () {
+      selectedCell = cell.dataset.key;
       map.querySelectorAll(".map-cell").forEach(function (item) { item.classList.remove("is-pick"); });
       cell.classList.add("is-pick");
       showDetail(node);
@@ -366,30 +406,24 @@ function drawMap(status) {
     cells[node.c + "," + node.r] = cell;
     map.appendChild(cell);
   });
-  requestAnimationFrame(function () { drawLinks(status.links, cells); });
-  startCycle();
+  requestAnimationFrame(function () { if (svg.isConnected) drawLinks(status.links, cells); });
   fillEventIcons(status);
-}
-
-function reportKey(status) {
-  return (status.nodes || []).map(function (node) {
-    return node.c + "," + node.r + ":" + node.label + ":" + (node.candidates || []).join("/");
-  }).join("|");
 }
 
 function showReport(status) {
   statusLine.textContent = status.text || "";
-  if (status.map === false) {
+  if (status.map === false || !status.nodes?.length) {
     lastKey = "";
     lastMap = null;
     pickedEvent = "";
-    map.innerHTML = "";
-    var icons = document.getElementById("odds-icons");
-    if (icons) icons.innerHTML = "";
+    selectedCell = "";
+    map.replaceChildren();
+    detail.replaceChildren();
+    oddsText.textContent = "";
+    document.getElementById("odds-icons").replaceChildren();
     return;
   }
-  if (!status.nodes || !status.nodes.length) return;
-  var key = reportKey(status);
+  const key = JSON.stringify([status.layoutId,status.nodes,status.links,status.seen]);
   if (key === lastKey) return;
   lastKey = key;
   drawMap(status);

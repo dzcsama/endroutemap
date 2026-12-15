@@ -1,5 +1,6 @@
 /* 从截图像素里找节点和通路. 像素是紧凑的 BGRA. */
 var icons = require("./icons");
+const lattice = require("./lattice");
 function luminance(b, g, r) {
   return Math.max(r, g, b);
 }
@@ -806,6 +807,10 @@ function readScene(bgra, width, height) {
     var p = i * 4;
     if (luminance(bgra[p], bgra[p + 1], bgra[p + 2]) > 96) inkCount += 1;
   }
+  if (width >= 480 && inkCount / (total / 8) < .45) {
+    const fitted = lattice.detect(bgra, width, height);
+    if (fitted) return fitted;
+  }
   var nodes = selectNodes(findNodes(bgra, width, height), width, height);
   var mark = readFloorMark(bgra, width, height);
   var grown = growFromCenter(nodes, width, height, 0);
@@ -858,6 +863,10 @@ function readScene(bgra, width, height) {
       });
     });
   });
+  if (width >= 480 && !cells.some(cell => cell.appearance === "end") &&
+      links.filter(link => link.sure).length < 2) {
+    return { map: false, text: "缺少可辨认的尽头或通路，请展开地图。", cells: [], links: [] };
+  }
   return {
     map: true,
     text: "",

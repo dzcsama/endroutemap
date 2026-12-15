@@ -47,9 +47,10 @@
     return hits;
   }
 
-  /* 玩家眼里同一类外观. P 和 o 看到紫色时分不开. */
+  /* 灰格只代表未标类型，不能直接说它一定是紫色。 */
   function seenAs(type) {
-    if (type === "P" || type === "o") return "紫色";
+    if (type === "P") return "紫色";
+    if (type === "o") return "类型未定";
     if (type === "E") return "尽头";
     if (type === "B") return "行商";
     if (type === ".") return "空位";
@@ -87,14 +88,18 @@
       }
       var labels = Object.keys(groups);
       if (labels.length < 2) continue;
-      var score = 0;
-      if (groups["尽头"]) score += 3;
-      if (groups["空位"]) score += 2;
-      if (groups["行商"]) score += 2;
+      // 只有位置固定的尽头与空位适合二分，灰格可能也是作战。
+      const checks = ["尽头","空位"].filter(label => groups[label]);
+      if (!checks.length) continue;
+      const balance = label => Math.min(groups[label].length, layouts.length - groups[label].length);
+      checks.sort((a,b) => balance(b) - balance(a));
+      const check = checks[0];
+      const score = balance(check);
       list.push({
         dc: dc,
         dr: dr,
         score: score,
+        check: check,
         distance: Math.abs(dc) + Math.abs(dr),
         groups: labels.map(function (label) {
           return { label: label, ids: groups[label] };

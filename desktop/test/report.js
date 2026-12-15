@@ -74,7 +74,7 @@ greenOut.nodes.forEach(function (node) {
 });
 check("绿色未知不含作战", greenNode && greenNode.candidates.indexOf("作战") < 0 && greenNode.candidates.indexOf("紧急作战") < 0);
 
-/* 图一有两格已经是林间空地. 剩下的节点和出生点仍应定成 1-1. */
+/* 图一有两格未观测. 剩下的节点和出生点仍应定成 1-1. */
 var openCells = cells.filter(function (cell) {
   return !(cell.c === 2 && cell.r === 0) && !(cell.c === 3 && cell.r === 2);
 });
@@ -101,8 +101,8 @@ check("上方和下方作战固定", openAt(1, 0).label === "作战" && openAt(1
 check("商店固定", openAt(3, 1).label === "诡意行商");
 check("出生点", openAt(1, 1).label === "起点");
 check("尽头固定", openAt(4, 1).label === "险路尽头");
-check("缺掉的灰格是林间空地", openAt(2, 0).label === "林间空地" && openAt(3, 2).label === "林间空地");
-check("空地不排事件", openAt(2, 0).candidates.length === 0 && openAt(3, 2).candidates.length === 0);
+check("漏检不可当成空地", [openAt(2,0),openAt(3,2)].every(node =>
+  !node.observed && node.source === "未观测" && node.label !== "林间空地"));
 
 var shifted = cells.map(function (cell) {
   return { c: cell.c + 1, r: cell.r, appearance: cell.appearance };

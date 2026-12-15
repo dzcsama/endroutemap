@@ -11,18 +11,26 @@
     <header class="page-head">
       <p class="page-kicker">沉沦者的黑流树海</p>
       <h1 class="page-title">险路尽头</h1>
-      <div class="page-line"></div>
+      <nav class="layer-bar" aria-label="楼层"></nav>
     </header>
-    <div class="page-body">
-      <section class="panel map-view"></section>
-      <aside class="side">
-        <div class="layer-bar"></div>
+    <main class="page-body">
+      <section class="panel workbench">
+        <div class="section-head"><h2>标记地图</h2><div>
+          <button id="undo" disabled>撤销</button>
+          <button id="clear" disabled>清空</button>
+        </div></div>
         <div class="tool-bar"></div>
         <p class="mark-note"></p>
         <div class="mark-board"></div>
+        <div class="guide" aria-live="polite"></div>
+      </section>
+      <section class="panel candidates">
+        <div class="section-head"><h2>候选布局</h2><strong class="result-head" role="status"></strong></div>
+        <div class="map-view"></div>
+        <div class="legend"><span>起点</span><span>尽头</span><span>作战</span><span>行商</span><span>类型未定</span></div>
         <div class="result-list"></div>
-      </aside>
-    </div>
+      </section>
+    </main>
   </div>
   <script src="js/match.js"></script>
   <script src="js/model.js"></script>

@@ -16,6 +16,8 @@
         <button type="button" class="desk-btn" id="refresh">刷新窗口</button>
         <button type="button" class="desk-btn" id="start">开始</button>
         <button type="button" class="desk-btn" id="stop">停止</button>
+        <button type="button" class="desk-btn" id="import">导入截图</button>
+        <input type="file" id="image-file" accept="image/png,image/jpeg,image/webp" hidden>
         <button type="button" class="desk-btn" id="debug-open">调试画面</button>
         <button type="button" class="desk-btn" id="hidden-open">隐藏敌人</button>
       </div>
@@ -27,12 +29,12 @@
         <p class="status-line" id="hidden-result"></p>
       </div>
       <select class="window-list" id="windows" size="4"></select>
-      <p class="status-line" id="status">先选择明日方舟窗口, 再点开始.</p>
-      <p class="status-line">点底部图标, 在能刷新这个事件的格子上查看概率.</p>
+      <p class="status-line" id="status" role="status">先选择明日方舟窗口, 再点开始.</p>
+      <div class="map-key"><strong>路线图</strong><span>青线为截图检出　金线为布局补全　虚线圈为未观测节点</span></div>
       <div class="map-board" id="map"></div>
-      <div class="map-detail" id="map-detail"></div>
+      <div class="map-detail" id="map-detail" aria-live="polite"></div>
       <div class="odds-icons" id="odds-icons"></div>
-      <p class="status-line" id="odds-result">按本层还允许的分法均分, 不是公布掉率.</p>
+      <p class="status-line" id="odds-result">支持第 1、2、4 层，请保持地图完整可见。</p>
     </section>
   </div>
   <script src="lib/capture.js"></script>

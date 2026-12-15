@@ -172,10 +172,10 @@ function findDisk(bgra, width, height, node, gap) {
 
 function vectorOf(rgba, width, height, alpha) {
   var values = [];
-  var x0 = Math.floor(width * 0.2);
-  var x1 = Math.floor(width * 0.8);
-  var y0 = Math.floor(height * 0.2);
-  var y1 = Math.floor(height * 0.8);
+  var x0 = Math.floor(width * 0.32);
+  var x1 = Math.floor(width * 0.68);
+  var y0 = Math.floor(height * 0.32);
+  var y1 = Math.floor(height * 0.68);
   for (var gy = 0; gy < GRID; gy++) {
     for (var gx = 0; gx < GRID; gx++) {
       var xa = x0 + Math.floor((x1 - x0) * gx / GRID);
@@ -319,3 +319,20 @@ function match(bgra, width, height, node, gap) {
 }
 
 module.exports = { match: match, decodePng: decodePng };
+
+// 网格给出的坐标是圆心。每种图标分别取最佳尺度与偏移，再比较前两名。
+function atCenter(buf,w,h,cell,gap) {
+  const icons=loadTemplates();
+  const scores=icons.map(()=>-1);
+  for(const scale of [.77,.90,1.02]) {
+    for(const dy of [-.07,-.035,0,.035]) for(const dx of [-.04,0,.04]) {
+      const frame=frameAt(buf,w,h,cell.x+dx*gap,cell.y+dy*gap,gap*scale);
+      icons.forEach((icon,i)=>{ scores[i]=Math.max(scores[i],dot(frame,icon.vector)); });
+    }
+  }
+  const best=icons[scores.indexOf(Math.max(...scores))];
+  scores.sort((a,b)=>b-a);
+  if(scores[0]<.72 || scores[0]-scores[1]<.10) return null;
+  return {appearance:best.appearance,icon:best.label};
+}
+module.exports.atCenter=atCenter;

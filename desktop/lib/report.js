@@ -169,16 +169,37 @@ function pickLayout(floor, cells, links) {
   return winners[0];
 }
 
-function findLayout(floor, id) {
-  var data = loadLayouts();
-  var found = null;
-  data.floors.forEach(function (item) {
-    if (item.floor !== floor) return;
-    item.layouts.forEach(function (layout) {
-      if (layout.id === id) found = layout;
-    });
-  });
-  return found;
+// 全幅网格的坐标已固定。漏一格不能成为另一张较小地图的加分项。
+function resolveGrid(scene) {
+  const floor = loadLayouts().floors.find(item => item.floor === scene.floor);
+  const matches = [];
+  for (const layout of floor.layouts) {
+    if (layout.cols !== scene.cols || layout.rows !== scene.rows) continue;
+    const placed = {};
+    let conflict = false;
+    for (const cell of scene.cells) {
+      const ch = cellChar(layout, cell.c, cell.r);
+      if (ch === "." || (seenEnd(cell) && ch !== "E") || (seenCombat(cell) && ch === "E")) {
+        conflict = true;
+        break;
+      }
+      placed[cell.c + "," + cell.r] = cell;
+    }
+    if (!conflict) matches.push({layout, placed});
+  }
+  let match = matches[0];
+  if (!match) return null;
+  if (matches.length > 1) {
+    for (const item of matches) {
+      const paths = layoutLinkSet(item.layout);
+      item.votes = (scene.links || []).filter(l => l.sure && paths[linkKey(l.a,l.b)]).length;
+    }
+    matches.sort((a,b) => b.votes - a.votes);
+    if (matches[0].votes - matches[1].votes < 2) return null;
+    match = matches[0];
+  }
+  if (Object.keys(match.placed).length < chartCount(match.layout)*.75) return null;
+  return match;
 }
 
 function findStart(layout) {
@@ -218,18 +239,11 @@ function buildReport(scene) {
     var shape = (scene.cols || 0) + "x" + (scene.rows || 0);
     return { map: true, text: "网格 " + shape + " 对不上第1、2、4层.", wait: 2000, nodes: [] };
   }
-  var picked = null;
-  if (scene.layoutId) {
-    var forced = findLayout(scene.floor, scene.layoutId);
-    var held = forced ? bestAlign(forced, scene.cells, scene.links) : null;
-    if (covered(forced, held)) picked = { layout: forced, placed: held.placed };
-  } else {
-    picked = pickLayout(scene.floor, scene.cells, scene.links);
-  }
+  const picked = scene.gridStep ? resolveGrid(scene) : pickLayout(scene.floor,scene.cells,scene.links);
   if (!picked) {
     return {
       map: true,
-      text: floorHead(scene) + "第" + scene.floor + "层, 还没有对上已有地图.",
+      text: floorHead(scene) + "第" + scene.floor + "层，证据不足或存在冲突，请露出完整地图和尽头。",
       wait: 1000,
       floor: scene.floor,
       layoutId: "",
@@ -241,8 +255,16 @@ function buildReport(scene) {
   }
   var layout = picked.layout;
   var start = findStart(layout);
+  const translated = new Map(Object.entries(picked.placed).map(([key, cell]) =>
+    [cell.c + "," + cell.r, key.split(",").map(Number)]));
+  const observedLinks = new Set();
+  for (const link of scene.links || []) {
+    const a = translated.get(link.a.join());
+    const b = translated.get(link.b.join());
+    if (link.sure && a && b) observedLinks.add(linkKey(a,b));
+  }
   var sure = layout.links.map(function (link) {
-    return { a: link[0], b: link[1], fromLayout: true };
+    return { a: link[0], b: link[1], fromLayout: true, observed: observedLinks.has(linkKey(...link)) };
   });
   var dist = start ? graph.distances(sure.map(function (link) {
     return [link.a, link.b];
@@ -269,11 +291,14 @@ function buildReport(scene) {
       if (!name && textName && !category) name = textName;
       var revealed = revealedName(appearance);
       /* 图标比对已经认出的事件, 优先于颜色分档. */
-      if (!name && seenCell && seenCell.icon) name = seenCell.icon;
+      if (!name && !category && seenCell && seenCell.icon) name = seenCell.icon;
       if (!name && revealed) name = revealed;
-      /* 空环, 或图上有、截图里没有, 都是林间空地, 不再排事件. */
-      if (!name && ch === "o" && (!seenCell || appearance === "clearing")) name = "林间空地";
+      /* 未观测与看见空环不同，不根据缺失信息排除事件。 */
+      if (!name && ch === "o" && appearance === "clearing") name = "林间空地";
       if (name && name !== "起点" && name !== "林间空地" && name !== "人物") seen[name] = (seen[name] || 0) + 1;
+      const source = confirmedName(ch) ? "布局" : !seenCell ? "未观测" :
+        textName && name ? "文字" : name && seenCell.icon ? "图标" :
+        name ? "外观" : "候选";
       var key = c + "," + r;
       var steps = dist[key];
       slots.push({
@@ -284,6 +309,8 @@ function buildReport(scene) {
         distance: steps == null ? null : steps,
         appearance: appearance,
         ch: ch,
+        observed: !!seenCell,
+        source: source,
         label: name,
         groups: [],
         list: []
@@ -291,7 +318,7 @@ function buildReport(scene) {
     }
   }
   /* 人物离开出生点后, 脚下那一格不是作战图标. */
-  markPlayer(slots, seen);
+  if (!scene.gridStep) markPlayer(slots, seen);
   settle(scene.floor, slots, seen);
   var nodes = slots.map(function (slot) {
     var label = slot.label;
@@ -303,11 +330,14 @@ function buildReport(scene) {
       dr: slot.dr,
       distance: slot.distance,
       label: label,
+      observed: slot.observed,
+      source: slot.source === "候选" && slot.label ? "规则推断" : slot.source,
       groups: slot.label ? [] : slot.groups,
       candidates: slot.label ? [] : slot.list
     };
   });
-  var text = floorHead(scene) + "第" + scene.floor + "层, 对上 " + layout.id + ". 出生点按地图锁定.";
+  const count = nodes.filter(n => n.observed).length;
+  var text = "第" + scene.floor + "层 · " + layout.id + "  已观测 " + count + "/" + nodes.length + " 个节点";
   return {
     map: true,
     text: text,
@@ -404,7 +434,7 @@ function settle(floor, slots, seen) {
 }
 
 function lockSlot(slot, name, seen) {
-  if (slot.label) return false;
+  if (slot.label || !slot.observed) return false;
   slot.label = name;
   slot.groups = [];
   slot.list = [];

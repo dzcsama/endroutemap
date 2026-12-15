@@ -3,6 +3,7 @@ const { contextBridge, ipcRenderer } = require("electron");
 contextBridge.exposeInMainWorld("desk", {
   listWindows: function () { return ipcRenderer.invoke("list-windows"); },
   arm: function (id, name) { return ipcRenderer.sendSync("arm-capture", { id: id, name: name }); },
+  inspectImage: png => ipcRenderer.invoke("inspect-image", png),
   frame: function (payload) { return ipcRenderer.invoke("frame", payload); },
   stop: function () { return ipcRenderer.invoke("stop"); },
   trial: function (input) { return ipcRenderer.invoke("trial", input); },

@@ -3,7 +3,7 @@
   var RANGE = {
     1: { c0: -4, c1: 4, r0: -2, r1: 2 },
     2: { c0: -4, c1: 4, r0: -3, r1: 3 },
-    4: { c0: -7, c1: 7, r0: -4, r1: 4 }
+    4: { c0: -7, c1: 7, r0: -4, r1: 4 },
   };
 
   var TOOLS = [
@@ -11,10 +11,12 @@
     { type: "C", label: "紫色作战", className: "tool-battle" },
     { type: "B", label: "行商", className: "tool-shop" },
     { type: ".", label: "空位", className: "tool-empty" },
-    { type: "", label: "擦除", className: "tool-clear" }
+    { type: "", label: "擦除", className: "tool-clear" },
   ];
 
-  var model, state;
+  var model,
+    state,
+    previewId = "";
 
   var layerBar = document.querySelector(".layer-bar");
   var toolBar = document.querySelector(".tool-bar");
@@ -29,8 +31,15 @@
       var button = document.createElement("button");
       button.type = "button";
       button.className = "layer-btn" + (floor === state.floor ? " is-on" : "");
+      button.setAttribute("aria-pressed", floor === state.floor);
       button.textContent = "第" + floor + "层";
-      button.addEventListener("click", function () { model.setFloor(floor); render(); });
+      button.addEventListener("click", function () {
+        if (state.floor !== floor) {
+          previewId = "";
+          model.setFloor(floor);
+          render();
+        }
+      });
       layerBar.appendChild(button);
     });
   }
@@ -46,8 +55,12 @@
         button.disabled = true;
         button.classList.add("is-off");
       }
+      button.setAttribute("aria-pressed", state.tool === tool.type);
       button.textContent = tool.label;
-      button.addEventListener("click", function () { model.setTool(tool.type); renderTools(); });
+      button.addEventListener("click", function () {
+        model.setTool(tool.type);
+        renderTools();
+      });
       toolBar.appendChild(button);
     });
   }
@@ -98,9 +111,9 @@
         node.className = "map-node node-" + type;
         node.style.width = cell + "px";
         node.style.height = cell + "px";
-        node.style.left = (c * step) + "px";
-        node.style.top = (r * step) + "px";
-        if (opt.marks && start && opt.marks[(c - start.c) + "," + (r - start.r)]) {
+        node.style.left = c * step + "px";
+        node.style.top = r * step + "px";
+        if (opt.marks && start && opt.marks[c - start.c + "," + (r - start.r)]) {
           node.classList.add("is-mark");
         }
         wrap.appendChild(node);
@@ -109,10 +122,10 @@
     parent.appendChild(wrap);
   }
 
-  function renderBoard(layout) {
+  function renderBoard(layout, tip) {
     var range = RANGE[state.floor];
-    var cell = 22;
-    var gap = 7;
+    var cell = state.floor === 4 ? 32 : 40;
+    var gap = 8;
     var step = cell + gap;
     var cols = range.c1 - range.c0 + 1;
     var rows = range.r1 - range.r0 + 1;
@@ -146,8 +159,8 @@
         button.className = "board-cell";
         button.style.width = cell + "px";
         button.style.height = cell + "px";
-        button.style.left = ((c - range.c0) * step) + "px";
-        button.style.top = ((r - range.r0) * step) + "px";
+        button.style.left = (c - range.c0) * step + "px";
+        button.style.top = (r - range.r0) * step + "px";
         if (isStart) {
           button.classList.add("cell-start");
           button.disabled = true;
@@ -166,10 +179,25 @@
           button.textContent = "空";
         }
         button.title = "相对起点 (" + c + ", " + r + ")";
+        if (layout && !mark && !isStart) {
+          const kind = MapMatch.cellAt(layout.grid, start.c + c, start.r + r);
+          if (kind !== ".") {
+            const dot = document.createElement("span");
+            dot.className = "preview-dot node-" + kind;
+            button.appendChild(dot);
+            button.title += " · 布局 " + layout.id + " · " + MapMatch.seenAs(kind);
+          }
+        }
+        if (tip && c === tip.dc && r === tip.dr) {
+          button.classList.add("suggested");
+          button.textContent = "?";
+        }
+        button.setAttribute("aria-label", button.title + " " + (button.textContent || "未标记"));
         button.dataset.dc = String(c);
         button.dataset.dr = String(r);
         button.addEventListener("click", function (event) {
           var target = event.currentTarget;
+          previewId = "";
           model.paint(Number(target.dataset.dc), Number(target.dataset.dr));
           render();
         });
@@ -179,90 +207,97 @@
     markBoard.appendChild(wrap);
   }
 
-  function renderNote(list, layout) {
-    if (!list.length) {
-      markNote.textContent = "先选右侧工具, 再点起点周围的格子. 紫色作战只表示作战, 普通或紧急都算.";
-      return;
-    }
-    var text = list.map(function (mark) {
-      var name = mark.type === "E" ? "尽头" : mark.type === "C" ? "紫色" : mark.type === "B" ? "行商" : "空位";
-      return name + " (" + mark.dc + ", " + mark.dr + ")";
-    }).join("  ");
-    var path = layout ? " 路径来自 " + layout.id + "." : "";
-    markNote.textContent = "已标: " + text + "." + path;
-  }
+  const undo = document.getElementById("undo");
+  const clear = document.getElementById("clear");
+  undo.onclick = () => {
+    previewId = "";
+    model.undo();
+    render();
+  };
+  clear.onclick = () => {
+    previewId = "";
+    model.clear();
+    render();
+  };
 
-  function renderMaps(layouts, hitIds) {
-    mapView.innerHTML = "";
-    layouts.forEach(function (layout) {
-      var missed = !hitIds.has(layout.id);
-      var card = document.createElement("button");
-      card.type = "button";
-      card.className = "map-card";
-      if (layout.id === state.focusId) card.classList.add("is-focus");
-      if (missed) card.classList.add("is-miss");
-      var name = document.createElement("span");
+  function renderMaps(hits, selected) {
+    mapView.replaceChildren();
+    for (const layout of hits) {
+      const card = document.createElement("button");
+      card.className = "map-card result-item";
+      const active = selected === layout;
+      card.classList.toggle("is-focus", active);
+      card.setAttribute("aria-pressed", active);
+      card.setAttribute("aria-label", "预览布局 " + layout.id);
+      const name = document.createElement("span");
       name.className = "map-name";
-      name.textContent = layout.id;
+      name.textContent = layout.id + (active ? (hits.length === 1 ? "　已定位" : "　预览中") : "");
       card.appendChild(name);
-      mountMap(card, layout, { cell: 16, gap: 8, marks: state.marks });
-      card.addEventListener("click", function () {
-        state.focusId = layout.id;
+      const cell = hits.length === 1 ? 24 : state.floor === 4 ? 13 : 17;
+      mountMap(card, layout, { cell, gap: Math.round(cell * 0.55), marks: state.marks });
+      card.onclick = () => {
+        previewId = active ? "" : layout.id;
+        state.focusId = previewId;
         render();
-      });
+      };
       mapView.appendChild(card);
-    });
-  }
-
-  function renderResults({ hits: list, layouts, marks }) {
-    resultList.innerHTML = "";
-    var head = document.createElement("p");
-    head.className = "result-head";
-    if (!marks.length) head.textContent = "还没标记. 这一层 " + layouts.length + " 张都可能.";
-    else if (!list.length) head.textContent = "没有对上的地图. 请检查层或标记.";
-    else head.textContent = "对上 " + list.length + " 张.";
-    resultList.appendChild(head);
-
-    list.forEach(function (layout) {
-      var item = document.createElement("button");
-      item.type = "button";
-      item.className = "result-item" + (layout.id === state.focusId ? " is-on" : "");
-      var name = document.createElement("span");
-      name.className = "result-name";
-      name.textContent = layout.id;
-      item.appendChild(name);
-      mountMap(item, layout, { cell: 8, gap: 4, marks: state.marks });
-      item.addEventListener("click", function () {
-        state.focusId = layout.id;
-        render();
-      });
-      resultList.appendChild(item);
-    });
-
-    var tips = MapMatch.suggestions(list);
-    tips.forEach(function (tip) {
-      var line = document.createElement("p");
-      line.className = "result-tip";
-      var detail = tip.groups.map(function (group) {
-        return group.ids.join(" ") + " 是" + group.label;
-      }).join(", ");
-      line.textContent = "再看相对起点 (" + tip.dc + ", " + tip.dr + "): " + detail;
-      resultList.appendChild(line);
-    });
+    }
+    if (!hits.length) mapView.textContent = "没有布局满足全部条件。请撤销或擦除冲突标记。";
   }
 
   function render() {
     renderLayers();
     renderTools();
-    const result = model.resolve();
-    renderBoard(result.focus);
-    renderNote(result.marks, result.focus);
-    renderMaps(result.layouts, result.hitIds);
-    renderResults(result);
+    const { hits, focus, marks, layouts, canUndo } = model.resolve();
+    undo.disabled = !canUndo;
+    clear.disabled = !marks.length;
+    const selected = hits.length === 1 || previewId === focus?.id ? focus : null;
+    const tip = MapMatch.suggestions(hits)[0];
+    const left = markBoard.scrollLeft;
+    const resetScroll = markBoard.dataset.floor !== String(state.floor);
+    renderBoard(selected, tip);
+    markBoard.dataset.floor = state.floor;
+    markBoard.scrollLeft = resetScroll ? (markBoard.scrollWidth - markBoard.clientWidth) / 2 : left;
+    renderMaps(hits, selected);
+    document.querySelector(".result-head").textContent = hits.length + " / " + layouts.length;
+    markNote.textContent = "以出生点为原点，向右、向下为正。空位指没有节点的位置。";
+    const guide = document.querySelector(".guide");
+    guide.textContent = !hits.length
+      ? "标记冲突，请核对楼层和起点。"
+      : hits.length === 1
+        ? "已定位 " + focus.id + "，小径按该布局显示。"
+        : selected
+          ? "正在预览 " + selected.id + " 的小径，仍有 " + hits.length + " 个候选。"
+          : "点击候选图预览小径，再次点击退出预览。";
+    if (selected) guide.textContent += " 圆点为布局参考，文字为手动标记。";
+    if (tip) {
+      const hint = document.createElement("strong");
+      const ids = tip.groups.find((group) => group.label === tip.check).ids;
+      hint.textContent =
+        "建议核对 (" +
+        tip.dc +
+        ", " +
+        tip.dr +
+        ")　若是" +
+        tip.check +
+        "，可缩小到 " +
+        ids.length +
+        " 张。";
+      guide.prepend(hint);
+    }
+    resultList.textContent = marks.length ? "已标记 " + marks.length + " 格" : "尚未标记";
+    for (const mark of marks) {
+      const label = TOOLS.find((t) => t.type === mark.type).label;
+      const tag = document.createElement("span");
+      tag.textContent = label + " (" + mark.dc + ", " + mark.dr + ")";
+      resultList.appendChild(tag);
+    }
   }
 
   fetch("data/layouts.json")
-    .then(function (res) { return res.json(); })
+    .then(function (res) {
+      return res.json();
+    })
     .then(function (data) {
       model = createMapModel(data, MapMatch);
       state = model.state;

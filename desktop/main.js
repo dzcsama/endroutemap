@@ -15,7 +15,6 @@ let sourceId = "";
 let sourceName = "";
 let lastHash = "";
 let lastShot = null;
-let lockedReport = null;
 
 function createWindow() {
   win = new BrowserWindow({
@@ -105,7 +104,7 @@ function installCapture() {
 }
 
 function note(text) {
-  var status = { text: "来源: " + (sourceName || "未选择") + ". " + text };
+  var status = { map: false, text: "来源: " + (sourceName || "未选择") + ". " + text };
   send(status);
   sendDebug(status);
 }
@@ -113,10 +112,13 @@ function note(text) {
 function acceptFrame(payload) {
   if (!running) return 1000;
   if (!payload || payload.same) {
-    note("画面没有变化. 跳过识别. " + (payload && payload.width ? payload.width + "x" + payload.height : ""));
     return 1000;
   }
-  var image = nativeImage.createFromDataURL(payload.png);
+  return analyzeImage(payload.png);
+}
+
+function analyzeImage(dataUrl) {
+  var image = nativeImage.createFromDataURL(dataUrl);
   if (!image || image.isEmpty()) {
     note("没有采到画面. 请确认窗口没有最小化.");
     return 2000;
@@ -125,22 +127,22 @@ function acceptFrame(payload) {
   var hash = crypto.createHash("sha1").update(png).digest("hex");
   var size = image.getSize();
   if (hash === lastHash) {
-    note("画面没有变化. 跳过识别. " + size.width + "x" + size.height);
     return 1000;
   }
-  lastHash = hash;
   var bgra = image.toBitmap();
   var scene = see.readScene(bgra, size.width, size.height);
   if (scene.map) {
     var titled = words.apply(bgra, size.width, size.height, scene.cells);
     /* 顶部区域名定层数. 读不到时仍用原来的罗马数字. */
-    if (titled) {
+    if (titled && scene.gridStep && titled !== scene.floor) {
+      scene.map = false;
+      scene.text = "楼层标题与网格不符，请检查地图是否完整。";
+    } else if (titled) {
       scene.floor = titled;
       scene.floorMark = titled;
     }
   }
   if (!scene.map) {
-    lockedReport = null;
     var missed = "来源: " + (sourceName || "未选择") + ". " + (scene.text || "没有确认是黑流树海地图.");
     send({ map: false, text: missed, nodes: [] });
     lastShot = {
@@ -150,31 +152,14 @@ function acceptFrame(payload) {
       shotHeight: size.height,
       scene: scene
     };
+    lastHash = hash;
     sendDebug(lastShot);
     return 2000;
   }
-  if (lockedReport && scene.floor === lockedReport.floor) scene.layoutId = lockedReport.layoutId;
-  var result = report.buildReport(scene);
-  if (lockedReport && result.layoutId && result.layoutId === lockedReport.layoutId) {
-    report.keepKnown(lockedReport, result);
-  }
-  var clean = result.layoutId && result.nodes.every(function (node) {
-    return node.label !== "类型未认出";
-  });
-  var sameFloor = lockedReport && result.floor === lockedReport.floor;
-  var better = !lockedReport || !sameFloor || result.nodes.length >= lockedReport.nodes.length;
-  if (clean && better) {
-    result.text += " 布局已锁定.";
-    result.text = "来源: " + (sourceName || "未选择") + ". " + result.text;
-    lockedReport = result;
-    send(result);
-  } else if (lockedReport) {
-    send(lockedReport);
-    result = lockedReport;
-  } else {
-    result.text = "来源: " + (sourceName || "未选择") + ". " + (result.text || "");
-    send(result);
-  }
+  // 每帧独立确认布局，遮挡、换层或新开一局时不复用上一次的路径。
+  const result = report.buildReport(scene);
+  lastHash = hash;
+  send(result);
   lastShot = {
     text: result.text,
     shot: "data:image/png;base64," + png.toString("base64"),
@@ -209,11 +194,20 @@ ipcMain.on("arm-capture", function (event, payload) {
   sourceId = payload && payload.id ? payload.id : "";
   sourceName = payload && payload.name ? payload.name : "";
   lastHash = "";
-  lockedReport = null;
+  lastShot = null;
   running = true;
   if (timer) clearTimeout(timer);
-  note("开始采集.");
+  send({map:false,text:"正在识别地图…"});
   event.returnValue = true;
+});
+
+ipcMain.handle("inspect-image", function (_event, png) {
+  if (running) return;
+  sourceName = "本地截图";
+  sourceId = "";
+  lastHash = "";
+  lastShot = null;
+  return analyzeImage(png);
 });
 
 ipcMain.handle("frame", function (_event, payload) {
@@ -227,9 +221,8 @@ ipcMain.handle("frame", function (_event, payload) {
 
 ipcMain.handle("stop", function () {
   running = false;
-  lockedReport = null;
   if (timer) clearTimeout(timer);
-  note("已停止.");
+  send({map:false,text:"采集已停止。"});
   return true;
 });
 
