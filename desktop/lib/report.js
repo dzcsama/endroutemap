@@ -1,0 +1,472 @@
+/* 把截图场景对上第 1、2、4 层布局, 再排除未知格. */
+var fs = require("fs");
+var path = require("path");
+var rules = require("./rules");
+var graph = require("./graph");
+
+var cached = null;
+
+function layoutsFile() {
+  var packed = path.join(process.resourcesPath || "", "layouts.json");
+  if (process.resourcesPath && fs.existsSync(packed)) return packed;
+  return path.join(__dirname, "..", "..", "data", "layouts.json");
+}
+
+function loadLayouts() {
+  if (cached) return cached;
+  cached = JSON.parse(fs.readFileSync(layoutsFile(), "utf8"));
+  return cached;
+}
+
+function cellChar(layout, c, r) {
+  if (r < 0 || c < 0 || r >= layout.rows || c >= layout.cols) return ".";
+  return layout.grid[r][c];
+}
+
+/* 节点类型以文字为主. 写了险路尽头就定成尽头, 颜色只在没字时辅助. */
+function seenEnd(cell) {
+  if (cell.text === "险路尽头") return true;
+  if (cell.text && cell.text !== "未知的凶戾" && cell.text !== "未知的诡秘") return false;
+  return cell.appearance === "end";
+}
+
+/* 文字已经写成作战类时, 不能落到地图尽头格. */
+function seenCombat(cell) {
+  return cell.text === "作战" || cell.text === "紧急作战" || cell.text === "险路恶敌";
+}
+
+function linkKey(a, b) {
+  var left = a[0] < b[0] || (a[0] === b[0] && a[1] <= b[1]) ? a : b;
+  var right = left === a ? b : a;
+  return left[0] + "," + left[1] + "-" + right[0] + "," + right[1];
+}
+
+function layoutLinkSet(layout) {
+  var set = {};
+  (layout.links || []).forEach(function (link) {
+    set[linkKey(link[0], link[1])] = true;
+  });
+  return set;
+}
+
+/* 把截图格子挪到某张已有地图上. 落到空位或图外就否决.
+   险路尽头的文字定尽头位置, 必须落在 E. 确认的通路方向要和图上一致.
+   人物亮块不要当成出生点, 出生点只用地图上的 S.
+   缺的格子按这张地图补回, 不另画一张. */
+function bestAlign(layout, cells, links) {
+  var chartLinks = layoutLinkSet(layout);
+  var best = null;
+  for (var ox = -3; ox <= 6; ox++) {
+    for (var oy = -3; oy <= 4; oy++) {
+      var placed = {};
+      var extra = 0;
+      var endHit = 0;
+      cells.forEach(function (cell) {
+        var c = cell.c + ox;
+        var r = cell.r + oy;
+        var ch = cellChar(layout, c, r);
+        if (ch === ".") {
+          extra += 1;
+          return;
+        }
+        if (seenEnd(cell)) {
+          if (ch !== "E") extra += 1;
+          else endHit += 1;
+        }
+        if (seenCombat(cell) && ch === "E") extra += 1;
+        placed[c + "," + r] = cell;
+      });
+      if (extra) continue;
+      var missing = 0;
+      for (var r = 0; r < layout.rows; r++) {
+        for (var c = 0; c < layout.cols; c++) {
+          if (layout.grid[r][c] === ".") continue;
+          if (!placed[c + "," + r]) missing += 1;
+        }
+      }
+      var linkHit = 0;
+      var linkBad = 0;
+      (links || []).forEach(function (link) {
+        var a = [link.a[0] + ox, link.a[1] + oy];
+        var b = [link.b[0] + ox, link.b[1] + oy];
+        if (!placed[a[0] + "," + a[1]] || !placed[b[0] + "," + b[1]]) return;
+        if (chartLinks[linkKey(a, b)]) linkHit += 1;
+        else if (link.sure) linkBad += 1;
+      });
+      if (linkBad) continue;
+      var shift = Math.abs(ox) + Math.abs(oy);
+      var score = {
+        missing: missing,
+        shift: shift,
+        placed: placed,
+        linkHit: linkHit,
+        endHit: endHit
+      };
+      if (!best || betterAlign(score, best)) best = score;
+    }
+  }
+  return best;
+}
+
+/* 先看确认通路对上多少, 再看尽头落点, 最后看缺格和偏移. */
+function betterAlign(a, b) {
+  if (a.linkHit !== b.linkHit) return a.linkHit > b.linkHit;
+  if (a.endHit !== b.endHit) return a.endHit > b.endHit;
+  if (a.missing !== b.missing) return a.missing < b.missing;
+  return a.shift < b.shift;
+}
+
+function sameAlign(a, b) {
+  return a.linkHit === b.linkHit && a.endHit === b.endHit && a.missing === b.missing && a.shift === b.shift;
+}
+
+function chartCount(layout) {
+  var total = 0;
+  for (var r = 0; r < layout.rows; r++) {
+    for (var c = 0; c < layout.cols; c++) {
+      if (layout.grid[r][c] !== ".") total += 1;
+    }
+  }
+  return total;
+}
+
+/* 截图里对上的点太少时, 不要把作战画面收成一张地图. */
+function covered(layout, align) {
+  if (!align) return false;
+  var total = chartCount(layout);
+  var present = total - align.missing;
+  return present >= 6 && present * 2 >= total;
+}
+
+function pickLayout(floor, cells, links) {
+  var data = loadLayouts();
+  var floorData = null;
+  data.floors.forEach(function (item) {
+    if (item.floor === floor) floorData = item;
+  });
+  if (!floorData || !cells.length) return null;
+  var winners = [];
+  var best = null;
+  floorData.layouts.forEach(function (layout) {
+    var align = bestAlign(layout, cells, links);
+    if (!covered(layout, align)) return;
+    var score = {
+      layout: layout,
+      placed: align.placed,
+      missing: align.missing,
+      shift: align.shift,
+      linkHit: align.linkHit,
+      endHit: align.endHit
+    };
+    if (!best || betterAlign(score, best)) {
+      best = score;
+      winners = [score];
+    } else if (sameAlign(score, best)) {
+      winners.push(score);
+    }
+  });
+  if (winners.length !== 1) return null;
+  return winners[0];
+}
+
+function findLayout(floor, id) {
+  var data = loadLayouts();
+  var found = null;
+  data.floors.forEach(function (item) {
+    if (item.floor !== floor) return;
+    item.layouts.forEach(function (layout) {
+      if (layout.id === id) found = layout;
+    });
+  });
+  return found;
+}
+
+function findStart(layout) {
+  for (var r = 0; r < layout.rows; r++) {
+    for (var c = 0; c < layout.cols; c++) {
+      if (layout.grid[r][c] === "S") return [c, r];
+    }
+  }
+  return null;
+}
+
+function confirmedName(ch) {
+  /* 出生点只认地图上的 S. 途中人物所在格即使发亮, 也不是第 0 步. */
+  if (ch === "S") return "起点";
+  /* 只有地图上的尽头格才定成尽头. 绿色未知不是尽头, 也不能当作战. */
+  if (ch === "E") return "险路尽头";
+  if (ch === "P") return "作战";
+  if (ch === "B") return "诡意行商";
+  return "";
+}
+
+/* 游戏里已经揭开的图标. 只盖在地图上还没写死的格子. */
+function revealedName(appearance) {
+  if (appearance === "emergency-combat") return "紧急作战";
+  if (appearance === "danger-path") return "险路小径";
+  return "";
+}
+
+var ROMAN = { 1: "I", 2: "II", 3: "III", 4: "IV", 5: "V" };
+
+function buildReport(scene) {
+  if (!scene.map) return { map: false, text: scene.text, wait: 2000, nodes: [] };
+  if (scene.floor === 3 || scene.floor === 5) {
+    return { map: true, text: "第" + scene.floor + "层暂不处理.", wait: 2000, nodes: [] };
+  }
+  if (scene.floor !== 1 && scene.floor !== 2 && scene.floor !== 4) {
+    var shape = (scene.cols || 0) + "x" + (scene.rows || 0);
+    return { map: true, text: "网格 " + shape + " 对不上第1、2、4层.", wait: 2000, nodes: [] };
+  }
+  var picked = null;
+  if (scene.layoutId) {
+    var forced = findLayout(scene.floor, scene.layoutId);
+    var held = forced ? bestAlign(forced, scene.cells, scene.links) : null;
+    if (covered(forced, held)) picked = { layout: forced, placed: held.placed };
+  } else {
+    picked = pickLayout(scene.floor, scene.cells, scene.links);
+  }
+  if (!picked) {
+    return {
+      map: true,
+      text: floorHead(scene) + "第" + scene.floor + "层, 还没有对上已有地图.",
+      wait: 1000,
+      floor: scene.floor,
+      layoutId: "",
+      cols: scene.cols,
+      rows: scene.rows,
+      links: [],
+      nodes: []
+    };
+  }
+  var layout = picked.layout;
+  var start = findStart(layout);
+  var sure = layout.links.map(function (link) {
+    return { a: link[0], b: link[1], fromLayout: true };
+  });
+  var dist = start ? graph.distances(sure.map(function (link) {
+    return [link.a, link.b];
+  }), start) : {};
+  var seen = {};
+  var slots = [];
+  for (var r = 0; r < layout.rows; r++) {
+    for (var c = 0; c < layout.cols; c++) {
+      var ch = layout.grid[r][c];
+      if (ch === ".") continue;
+      var seenCell = picked.placed[c + "," + r];
+      var textName = seenCell && seenCell.text ? seenCell.text : "";
+      var category = textName === "未知的凶戾" || textName === "未知的诡秘";
+      /* 类型以文字为主. 文字已经定过的外观盖掉颜色. */
+      var appearance = seenCell ? seenCell.appearance : "";
+      if (textName === "险路尽头") appearance = "end";
+      else if (textName === "紧急作战") appearance = "emergency-combat";
+      else if (textName === "险路小径") appearance = "danger-path";
+      else if (textName === "作战" || textName === "险路恶敌") appearance = "purple-ferocity";
+      else if (textName === "未知的凶戾") appearance = "purple-ferocity";
+      else if (textName === "未知的诡秘") appearance = "unknown-mystery";
+      /* 地图上的 S、P、B、E 已经写死. 文字只补还是 o 的格子, 不能把诡意行商改成未知. */
+      var name = confirmedName(ch);
+      if (!name && textName && !category) name = textName;
+      var revealed = revealedName(appearance);
+      /* 图标比对已经认出的事件, 优先于颜色分档. */
+      if (!name && seenCell && seenCell.icon) name = seenCell.icon;
+      if (!name && revealed) name = revealed;
+      /* 空环, 或图上有、截图里没有, 都是林间空地, 不再排事件. */
+      if (!name && ch === "o" && (!seenCell || appearance === "clearing")) name = "林间空地";
+      if (name && name !== "起点" && name !== "林间空地" && name !== "人物") seen[name] = (seen[name] || 0) + 1;
+      var key = c + "," + r;
+      var steps = dist[key];
+      slots.push({
+        c: c,
+        r: r,
+        dc: start ? c - start[0] : null,
+        dr: start ? r - start[1] : null,
+        distance: steps == null ? null : steps,
+        appearance: appearance,
+        ch: ch,
+        label: name,
+        groups: [],
+        list: []
+      });
+    }
+  }
+  /* 人物离开出生点后, 脚下那一格不是作战图标. */
+  markPlayer(slots, seen);
+  settle(scene.floor, slots, seen);
+  var nodes = slots.map(function (slot) {
+    var label = slot.label;
+    if (!label) label = slot.groups.length ? "未知" : "类型未认出";
+    return {
+      c: slot.c,
+      r: slot.r,
+      dc: slot.dc,
+      dr: slot.dr,
+      distance: slot.distance,
+      label: label,
+      groups: slot.label ? [] : slot.groups,
+      candidates: slot.label ? [] : slot.list
+    };
+  });
+  var text = floorHead(scene) + "第" + scene.floor + "层, 对上 " + layout.id + ". 出生点按地图锁定.";
+  return {
+    map: true,
+    text: text,
+    wait: 1000,
+    floor: scene.floor,
+    layoutId: layout.id,
+    cols: layout.cols,
+    rows: layout.rows,
+    links: sure,
+    seen: seen,
+    nodes: nodes
+  };
+}
+
+/* 出生点已经空了, 且旁边只剩一格没有作战色: 那是人物脚下, 不要写成作战. */
+function markPlayer(slots, seen) {
+  var birth = null;
+  slots.forEach(function (slot) {
+    if (slot.ch === "S") birth = slot;
+  });
+  if (!birth || birth.appearance === "start") return;
+  var stood = [];
+  slots.forEach(function (slot) {
+    if (slot.ch !== "P" || slot.label !== "作战") return;
+    if (Math.abs(slot.c - birth.c) + Math.abs(slot.r - birth.r) !== 1) return;
+    if (slot.appearance === "purple-ferocity" || slot.appearance === "emergency-combat") return;
+    stood.push(slot);
+  });
+  if (stood.length !== 1) return;
+  stood[0].label = "人物";
+  stood[0].groups = [];
+  stood[0].list = [];
+  if (seen["作战"]) seen["作战"] -= 1;
+  if (!seen["作战"]) delete seen["作战"];
+}
+
+function besideShop(slots, slot) {
+  return slots.some(function (other) {
+    if (other === slot || other.label !== "诡意行商") return false;
+    return Math.abs(other.c - slot.c) + Math.abs(other.r - slot.r) === 1;
+  });
+}
+
+/* 先按距离和上限列候选. 只剩一种就定死. 下限还差的个数如果刚好等于还能是它的格子数, 这些格也定死. */
+function settle(floor, slots, seen) {
+  var guard = 0;
+  while (guard < 12) {
+    guard += 1;
+    var open = [];
+    slots.forEach(function (slot) {
+      if (slot.label) return;
+      slot.groups = unknownGroups(floor, slot.distance, seen, slot.appearance, slot.ch);
+      slot.list = [];
+      slot.groups.forEach(function (group) {
+        group.list.forEach(function (name) {
+          if (slot.list.indexOf(name) < 0) slot.list.push(name);
+        });
+      });
+      /* 诡意行商不会紧挨着另一家诡意行商. */
+      if (besideShop(slots, slot)) {
+        slot.list = slot.list.filter(function (name) { return name !== "诡意行商"; });
+        slot.groups.forEach(function (group) {
+          group.list = group.list.filter(function (name) { return name !== "诡意行商"; });
+        });
+        slot.groups = slot.groups.filter(function (group) { return group.list.length; });
+      }
+      open.push(slot);
+    });
+    var changed = false;
+    Object.keys(rules.LEAST).forEach(function (name) {
+      var least = rules.LEAST[name][floor];
+      if (!least) return;
+      var need = least - (seen[name] || 0);
+      if (need <= 0) return;
+      var possible = open.filter(function (slot) { return slot.list.indexOf(name) >= 0; });
+      if (possible.length !== need) return;
+      possible.forEach(function (slot) { changed = lockSlot(slot, name, seen) || changed; });
+    });
+    var claimed = {};
+    open.forEach(function (slot) {
+      if (slot.label || slot.list.length !== 1) return;
+      var name = slot.list[0];
+      if (claimed[name]) return;
+      var alone = open.filter(function (other) {
+        return !other.label && other.list.length === 1 && other.list[0] === name;
+      });
+      var room = (rules.LIMIT[name][floor] || 0) - (seen[name] || 0);
+      if (alone.length < 1 || alone.length > room) return;
+      claimed[name] = true;
+      alone.forEach(function (other) { changed = lockSlot(other, name, seen) || changed; });
+    });
+    if (!changed) break;
+  }
+}
+
+function lockSlot(slot, name, seen) {
+  if (slot.label) return false;
+  slot.label = name;
+  slot.groups = [];
+  slot.list = [];
+  seen[name] = (seen[name] || 0) + 1;
+  return true;
+}
+
+function floorHead(scene) {
+  var roman = ROMAN[scene.floorMark];
+  return roman ? "顶部 " + roman + ". " : "";
+}
+
+/* 认不出图标时, 凶戾和诡秘分开列. 不合成百分比.
+   紫色未知只有作战. 绿色未知没有作战. */
+function unknownGroups(floor, distance, seen, appearance, ch) {
+  var wantPurple = appearance === "purple-ferocity";
+  var wantMystery = appearance === "unknown-mystery";
+  /* 绿色被看成尽头色, 但这一格不是地图上的尽头: 仍按诡秘, 不放作战. */
+  if (appearance === "end" && ch !== "E") wantMystery = true;
+  /* 人物挡住格子时看不清颜色, 不当成出生点, 仍按未知排除. */
+  if ((!appearance || appearance === "start") && ch === "o") {
+    wantPurple = true;
+    wantMystery = true;
+  }
+  var groups = [];
+  if (wantPurple) {
+    var combat = rules.candidates({
+      floor: floor,
+      distance: distance,
+      appearance: "purple-ferocity",
+      seen: seen
+    });
+    if (combat.list.length) groups.push({ name: "凶戾", list: combat.list });
+  }
+  if (wantMystery) {
+    var secret = rules.candidates({
+      floor: floor,
+      distance: distance,
+      appearance: "unknown-mystery",
+      seen: seen
+    });
+    if (secret.list.length) groups.push({ name: "诡秘", list: secret.list });
+  }
+  return groups;
+}
+
+/* 已经认出的事件, 不要被下一帧的空环盖掉. */
+function keepKnown(previous, next) {
+  if (!previous || !next || previous.layoutId !== next.layoutId) return next;
+  var old = {};
+  (previous.nodes || []).forEach(function (node) {
+    old[node.c + "," + node.r] = node;
+  });
+  (next.nodes || []).forEach(function (node) {
+    var was = old[node.c + "," + node.r];
+    if (!was || node.label !== "林间空地") return;
+    if (!was.label || was.label === "林间空地" || was.label === "未知" || was.label === "人物") return;
+    node.label = was.label;
+    node.groups = [];
+    node.candidates = [];
+  });
+  return next;
+}
+
+module.exports = { buildReport: buildReport, keepKnown: keepKnown };

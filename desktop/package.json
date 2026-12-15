@@ -1,0 +1,48 @@
+{
+  "name": "end-route-desktop",
+  "version": "1.0.0",
+  "description": "树海路引",
+  "private": true,
+  "main": "main.js",
+  "productName": "树海路引",
+  "scripts": {
+    "start": "electron .",
+    "test": "node test/rules.js && node test/see.js && node test/report.js && node test/words.js && node test/hidden.js",
+    "pack": "electron-builder --win portable"
+  },
+  "devDependencies": {
+    "electron": "33.4.11",
+    "electron-builder": "25.1.8"
+  },
+  "build": {
+    "appId": "dzc.end-route",
+    "productName": "树海路引",
+    "directories": { "output": "release" },
+    "files": [
+      "main.js",
+      "preload.js",
+      "renderer.js",
+      "index.html",
+      "debug.html",
+      "debug.js",
+      "css/**/*",
+      "icons/**/*",
+      "lib/**/*",
+      "build/icon.ico"
+    ],
+    "extraResources": [
+      { "from": "../data/layouts.json", "to": "layouts.json" }
+    ],
+    "electronDownload": {
+      "mirror": "https://npmmirror.com/mirrors/electron/"
+    },
+    "win": {
+      "target": "portable",
+      "icon": "build/icon.ico",
+      "signAndEditExecutable": false
+    },
+    "portable": {
+      "artifactName": "树海路引.exe"
+    }
+  }
+}

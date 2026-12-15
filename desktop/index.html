@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>树海路引</title>
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <div class="desk-page">
+    <header class="desk-head">
+      <p class="desk-kicker">沉沦者的黑流树海</p>
+      <h1 class="desk-title">树海路引</h1>
+    </header>
+    <section class="desk-panel">
+      <div class="desk-row">
+        <button type="button" class="desk-btn" id="refresh">刷新窗口</button>
+        <button type="button" class="desk-btn" id="start">开始</button>
+        <button type="button" class="desk-btn" id="stop">停止</button>
+        <button type="button" class="desk-btn" id="debug-open">调试画面</button>
+        <button type="button" class="desk-btn" id="hidden-open">隐藏敌人</button>
+      </div>
+      <div class="hidden-box is-hidden" id="hidden-box">
+        <div class="hidden-name-wrap">
+          <input class="hidden-field" id="hidden-name" placeholder="关卡名, 可输入片段">
+          <div class="hidden-list is-hidden" id="hidden-list"></div>
+        </div>
+        <p class="status-line" id="hidden-result"></p>
+      </div>
+      <select class="window-list" id="windows" size="4"></select>
+      <p class="status-line" id="status">先选择明日方舟窗口, 再点开始.</p>
+      <p class="status-line">点底部图标, 在能刷新这个事件的格子上查看概率.</p>
+      <div class="map-board" id="map"></div>
+      <div class="map-detail" id="map-detail"></div>
+      <div class="odds-icons" id="odds-icons"></div>
+      <p class="status-line" id="odds-result">按本层还允许的分法均分, 不是公布掉率.</p>
+    </section>
+  </div>
+  <script src="renderer.js"></script>
+</body>
+</html>
