@@ -1,43 +1,168 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="zh-CN">
-<head>
-  <meta charset="utf-8">
-  <title>树海路引</title>
-  <link rel="stylesheet" href="css/app.css">
-</head>
-<body>
-  <div class="desk-page">
-    <header class="desk-head">
-      <p class="desk-kicker">沉沦者的黑流树海</p>
-      <h1 class="desk-title">树海路引</h1>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; media-src blob:"
+    />
+    <title>树海路引</title>
+    <link rel="stylesheet" href="css/app.css" />
+  </head>
+  <body>
+    <header class="top">
+      <div class="brand">
+        <span data-icon="crest"></span>
+        <div>沉沦者的黑流树海<small>INTEGRATED STRATEGIES</small></div>
+      </div>
+      <nav aria-label="辅助工具">
+        <button id="atlas" data-icon="map">地图图鉴</button>
+        <button id="hidden-open" data-icon="eye">隐藏敌人</button>
+        <button id="debug-open" data-icon="scan">调试画面</button>
+        <button
+          id="pin"
+          class="square"
+          data-icon="pin"
+          title="窗口置顶"
+          aria-label="窗口置顶"
+          aria-pressed="false"
+        ></button>
+        <button id="help" class="square" data-icon="help" title="使用说明" aria-label="使用说明"></button>
+      </nav>
     </header>
-    <section class="desk-panel">
-      <div class="desk-row">
-        <button type="button" class="desk-btn" id="refresh">刷新窗口</button>
-        <button type="button" class="desk-btn" id="start">开始</button>
-        <button type="button" class="desk-btn" id="stop">停止</button>
-        <button type="button" class="desk-btn" id="import">导入截图</button>
-        <input type="file" id="image-file" accept="image/png,image/jpeg,image/webp" hidden>
-        <button type="button" class="desk-btn" id="debug-open">调试画面</button>
-        <button type="button" class="desk-btn" id="hidden-open">隐藏敌人</button>
+    <main id="home">
+      <div class="hero">
+        <div class="ornament"><i></i><b>BLACKSTREAM</b><i></i></div>
+        <h1>树海路引</h1>
+        <div class="floors">支持楼层 <span>Ⅰ</span><span>Ⅱ</span><span>Ⅳ</span></div>
       </div>
-      <div class="hidden-box is-hidden" id="hidden-box">
-        <div class="hidden-name-wrap">
-          <input class="hidden-field" id="hidden-name" placeholder="关卡名, 可输入片段">
-          <div class="hidden-list is-hidden" id="hidden-list"></div>
+      <section class="entry">
+        <div class="heading">
+          <h2>实时识别</h2>
+          <small>LIVE CAPTURE</small>
         </div>
-        <p class="status-line" id="hidden-result"></p>
+        <div class="source-label">
+          <label for="windows">游戏窗口</label><button id="refresh" data-icon="refresh">刷新</button>
+        </div>
+        <div class="source" data-icon="window">
+          <select id="windows" aria-label="选择游戏窗口"></select
+          ><span data-icon="down"></span>
+        </div>
+        <button id="start" class="cta" data-icon="scan" disabled>
+          开始识别<span data-icon="arrow"></span>
+        </button>
+        <div class="divider">或</div>
+        <button id="import" class="import" data-icon="image">导入截图</button>
+        <div class="hint">拖入图片或按 <kbd>Ctrl</kbd> + <kbd>V</kbd> 粘贴</div>
+        <div id="home-note" role="status" hidden></div>
+      </section>
+      <footer>
+        <span data-icon="lock">仅在本机处理画面</span><i></i><small>树海路引　/　路线辅助</small>
+      </footer>
+    </main>
+    <main id="workspace" hidden>
+      <div class="command">
+        <button id="stop" data-icon="back"><span>返回</span></button>
+        <div id="source-mode"></div>
+        <span id="source-name"></span>
+        <div id="atlas-tools" hidden>
+          <select id="floor" aria-label="楼层"></select>
+          <select id="layout" aria-label="布局"></select>
+        </div>
+        <button id="replace" data-icon="image"><span>重新导入</span></button>
+        <button id="pause" hidden>暂停识别</button>
       </div>
-      <select class="window-list" id="windows" size="4"></select>
-      <p class="status-line" id="status" role="status">先选择明日方舟窗口, 再点开始.</p>
-      <div class="map-key"><strong>路线图</strong><span>青线为截图检出　金线为布局补全　虚线圈为未观测节点</span></div>
-      <div class="map-board" id="map"></div>
-      <div class="map-detail" id="map-detail" aria-live="polite"></div>
-      <div class="odds-icons" id="odds-icons"></div>
-      <p class="status-line" id="odds-result">支持第 1、2、4 层，请保持地图完整可见。</p>
-    </section>
-  </div>
-  <script src="lib/capture.js"></script>
-  <script src="renderer.js"></script>
-</body>
+      <div class="workspace-body">
+        <section class="plot">
+          <div class="map-head">
+            <h2 id="floor-title">路线图</h2>
+            <span id="status" role="status"></span>
+            <div class="map-tools">
+              <button
+                id="labels"
+                class="square"
+                aria-label="节点文字"
+                title="节点文字"
+                aria-pressed="true"
+                data-icon="labels"
+              ></button>
+              <button id="minus" class="square" aria-label="缩小" title="缩小" data-icon="minus"></button>
+              <button id="fit" data-icon="fit" title="适应窗口">适应</button>
+              <button id="plus" class="square" aria-label="放大" title="放大" data-icon="plus"></button>
+            </div>
+          </div>
+          <div id="viewport">
+            <div id="map" aria-label="节点地图"></div>
+            <div id="empty" role="status">
+              <div data-icon="scan"></div>
+              <h2 id="empty-title"></h2>
+              <p id="notice"></p>
+            </div>
+          </div>
+          <div class="legend">
+            <span class="solid">截图检出</span><span class="dashed">布局通路</span
+            ><span class="gold">最短路线</span><span class="ring">未观测</span>
+          </div>
+        </section>
+        <aside>
+          <div class="tabs">
+            <button id="detail-tab" aria-pressed="true">节点情报</button>
+            <button id="odds-tab" aria-pressed="false">事件分布</button>
+          </div>
+          <div id="map-detail" class="info" aria-live="polite"></div>
+          <div id="events" class="info" hidden>
+            <div class="section-title">诡秘事件</div>
+            <p class="muted">选择事件，查看各候选格的可行分配占比。再点一次取消。</p>
+            <div id="odds-icons"></div>
+            <p id="odds-result" role="status"></p>
+            <p class="muted">每种可行分配等权计算，实际生成概率未知。</p>
+          </div>
+        </aside>
+      </div>
+    </main>
+    <input type="file" id="image-file" accept="image/png,image/jpeg,image/webp" hidden />
+    <div id="drop" hidden data-icon="image">松开以识别截图</div>
+    <div id="toast" role="status" hidden></div>
+    <dialog id="hidden-box">
+      <div class="heading">
+        <h2>隐藏敌人</h2>
+        <small>ENEMY INTEL</small><button class="square close" aria-label="关闭" data-icon="close"></button>
+      </div>
+      <div class="search" data-icon="search">
+        <input
+          id="hidden-name"
+          placeholder="输入关卡名或其中几个字"
+          aria-label="搜索关卡"
+          autofocus
+          autocomplete="off"
+        />
+      </div>
+      <div id="hidden-list"></div>
+      <div id="hidden-result" role="status"></div>
+    </dialog>
+    <dialog id="instructions">
+      <div class="heading">
+        <h2>使用说明</h2>
+        <small>FIELD GUIDE</small><button class="square close" data-icon="close" aria-label="关闭"></button>
+      </div>
+      <h3>实时识别</h3>
+      <p>选择游戏窗口，保持完整地图可见。暂停可定格当前路线，返回会结束采集。</p>
+      <h3>截图识别</h3>
+      <p>支持 PNG、JPEG 和 WebP。按 Ctrl + O 选择图片，也可拖入或粘贴截图。实时识别期间请先停止采集。</p>
+      <h3>查阅路线</h3>
+      <p>
+        点击节点或右侧尽头，查看从出生点出发的一条最短路线。金线显示所选路线，其中虚线段由布局补全。虚线圈表示画面中未观测到该格。
+      </p>
+      <h3>地图图鉴</h3>
+      <p>
+        浏览第 1、2、4 层的 23 张布局。可用方向键在相邻节点间移动，滚轮缩放，拖拽平移，按 Esc 取消选择。
+      </p>
+    </dialog>
+    <script src="lib/ui.js"></script>
+    <script src="lib/navigation.js"></script>
+    <script src="lib/capture.js"></script>
+    <script src="lib/board.js"></script>
+    <script src="renderer.js"></script>
+  </body>
 </html>

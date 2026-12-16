@@ -1,24 +1,58 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="zh-CN">
-<head>
-  <meta charset="utf-8">
-  <title>树海路引调试</title>
-  <link rel="stylesheet" href="css/app.css">
-</head>
-<body>
-  <div class="debug-page">
-    <header class="desk-head">
-      <p class="desk-kicker">截图监控</p>
-      <h1 class="desk-title">调试画面</h1>
-    </header>
-    <section class="desk-panel">
-      <div class="debug-stage">
-        <img class="debug-shot" id="shot" alt="">
-        <svg class="debug-overlay" id="overlay"></svg>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'"
+    />
+    <title>树海路引 · 调试画面</title>
+    <link rel="stylesheet" href="css/app.css" />
+  </head>
+  <body class="debug-page">
+    <header class="top">
+      <div class="brand">
+        <span data-icon="crest"></span>
+        <div>调试画面<small>CAPTURE INSPECTOR</small></div>
       </div>
-      <pre class="debug-log" id="debug-log">还没有截图.</pre>
-    </section>
-  </div>
-  <script src="debug.js"></script>
-</body>
+      <nav aria-label="调试控制">
+        <button id="lines" aria-pressed="true" data-icon="route">小径</button>
+        <button id="points" aria-pressed="true" data-icon="scan">格心与坐标</button>
+        <button id="freeze" aria-pressed="false" disabled>冻结画面</button>
+      </nav>
+    </header>
+    <main class="debug-body">
+      <div class="command">
+        <div class="debug-status" role="status" id="state"></div>
+        <small id="resolution"></small>
+      </div>
+      <div class="workspace-body">
+        <section class="plot">
+          <div id="frame">
+            <svg id="preview" xmlns="http://www.w3.org/2000/svg" aria-label="截图与检测标记">
+              <image id="shot"></image>
+              <g id="links"></g>
+              <g id="centers"></g>
+            </svg>
+            <div id="placeholder">
+              <span data-icon="scan"></span>
+              <p>请在主窗口开始识别或导入截图</p>
+            </div>
+          </div>
+          <div class="legend"><span class="solid">检出小径</span><span class="dashed">待确认</span></div>
+        </section>
+        <aside>
+          <div class="tabs">
+            <button id="cell-tab" aria-pressed="true">节点列表</button
+            ><button id="log-tab" aria-pressed="false">识别记录</button>
+          </div>
+          <div class="info" id="cells"></div>
+          <pre class="info" id="debug-log" hidden></pre>
+        </aside>
+      </div>
+    </main>
+    <script src="lib/ui.js"></script>
+    <script src="debug.js"></script>
+  </body>
 </html>

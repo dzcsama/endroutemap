@@ -1,101 +1,130 @@
-var shot = document.getElementById("shot");
-var overlay = document.getElementById("overlay");
-var log = document.getElementById("debug-log");
-var last = null;
-
-function appearanceName(appearance) {
-  if (appearance === "start") return "起点";
-  if (appearance === "end") return "尽头";
-  if (appearance === "purple-ferocity") return "紫色凶戾";
-  if (appearance === "unknown-mystery") return "未知的诡秘";
-  return "未分色";
+"use strict";
+const { id, el, svg } = ui;
+const names = {
+  start: "人物标记",
+  end: "尽头色",
+  clearing: "林间空地",
+  "purple-ferocity": "紫色凶戾",
+  "unknown-mystery": "未知的诡秘",
+};
+let frozen = false,
+  current = null,
+  selected = "",
+  received = false;
+function toggle(control, pressed) {
+  id(control).setAttribute("aria-pressed", pressed);
 }
-
-function strokeFor(appearance) {
-  if (appearance === "start") return "#daac69";
-  if (appearance === "end") return "#3d9a4a";
-  if (appearance === "purple-ferocity") return "#7a5cff";
-  return "#a28555";
+for (const [control, group] of [
+  ["lines", "links"],
+  ["points", "centers"],
+]) {
+  id(control).onclick = () => {
+    toggle(control, id(group).classList.toggle("off") === false);
+  };
 }
-
-function add(parent, name, attrs) {
-  var node = document.createElementNS(overlay.namespaceURI, name);
-  Object.keys(attrs).forEach(function (key) { node.setAttribute(key, attrs[key]); });
-  parent.appendChild(node);
-  return node;
+function showLog(active) {
+  toggle("cell-tab", !active);
+  toggle("log-tab", active);
+  id("cells").hidden = active;
+  id("debug-log").hidden = !active;
 }
-
-function drawOverlay(status) {
-  var scene = status.scene || { cells: [], links: [] };
-  var width = status.shotWidth || 960;
-  var height = status.shotHeight || 540;
-  overlay.setAttribute("viewBox", "0 0 " + width + " " + height);
-  while (overlay.firstChild) overlay.removeChild(overlay.firstChild);
-  var byKey = {};
-  (scene.cells || []).forEach(function (cell) { byKey[cell.c + "," + cell.r] = cell; });
-  (scene.links || []).forEach(function (link) {
-    var a = byKey[link.a[0] + "," + link.a[1]];
-    var b = byKey[link.b[0] + "," + link.b[1]];
-    if (!a || !b) return;
-    add(overlay, "line", {
-      x1: a.x,
-      y1: a.y,
-      x2: b.x,
-      y2: b.y,
-      stroke: link.sure ? "#c4a574" : "#979797",
-      "stroke-width": 2,
-      "stroke-dasharray": link.sure ? "" : "5 4"
-    });
-  });
-  (scene.cells || []).forEach(function (cell) {
-    add(overlay, "circle", {
-      cx: cell.x,
-      cy: cell.y,
-      r: 8,
-      fill: "none",
-      stroke: strokeFor(cell.appearance),
-      "stroke-width": 2
-    });
-    add(overlay, "text", {
-      x: cell.x + 10,
-      y: cell.y - 8,
-      fill: "#dfdfdf",
-      "font-size": 12
-    }).textContent = cell.c + "," + cell.r;
-  });
+id("cell-tab").onclick = () => showLog(false);
+id("log-tab").onclick = () => showLog(true);
+function freeze(value) {
+  frozen = value;
+  toggle("freeze", value);
+  id("freeze").textContent = value ? "恢复更新" : "冻结画面";
+  if (!value) draw(current);
 }
-
-function writeLog(status) {
-  var scene = status.scene;
-  var lines = [];
-  if (status.text) lines.push(status.text);
-  if (status.shotWidth) lines.push(status.shotWidth + "x" + status.shotHeight);
-  if (!scene) {
-    log.textContent = lines.join("\n") || "还没有截图.";
-    return;
+id("freeze").onclick = () => freeze(!frozen);
+function draw(status) {
+  const scene = status?.scene || {},
+    cells = scene.cells || [],
+    links = scene.links || [];
+  const nodes = id("cells"),
+    centers = id("centers"),
+    paths = id("links");
+  const exists = !!status?.shot;
+  const scroll = nodes.scrollTop;
+  const width = status?.shotWidth,
+    height = status?.shotHeight;
+  nodes.replaceChildren();
+  centers.replaceChildren();
+  paths.replaceChildren();
+  id("placeholder").hidden = exists;
+  id("freeze").disabled = !exists;
+  id("state").textContent = [status?.source, status?.text].filter(Boolean).join("　·　") || "等待画面";
+  id("state").title = id("state").textContent;
+  id("resolution").textContent = exists ? width + " × " + height : "";
+  const log = [status?.source, status?.text, id("resolution").textContent, scene.text].filter(Boolean);
+  if (!exists) {
+    id("shot").removeAttribute("href");
+    selected = "";
+  } else {
+    id("preview").setAttribute("viewBox", "0 0 " + width + " " + height);
+    const image = id("shot");
+    image.setAttribute("width", width);
+    image.setAttribute("height", height);
+    image.setAttribute("href", status.shot);
+    if (scene.cols) log.push("网格 " + scene.cols + " × " + scene.rows + "　层 " + (scene.floor || "未知"));
   }
-  lines.push("网格 " + (scene.cols || 0) + "x" + (scene.rows || 0) + "  层 " + (scene.floor || 0));
-  if (scene.text) lines.push(scene.text);
-  (scene.cells || []).forEach(function (cell) {
-    lines.push("(" + cell.c + "," + cell.r + ")  " + appearanceName(cell.appearance) + "  " + Math.round(cell.x) + "," + Math.round(cell.y));
-  });
-  (scene.links || []).forEach(function (link) {
-    lines.push("(" + link.a.join(",") + ")-(" + link.b.join(",") + ")  " + (link.sure ? "通路确认" : "通路未确认"));
-  });
-  log.textContent = lines.join("\n");
-}
-
-function show(status) {
-  if (!status) return;
-  if (status.shot) {
-    last = status;
-    shot.src = status.shot;
-    drawOverlay(status);
-  } else if (last) {
-    last.text = status.text || last.text;
+  const byKey = new Map(cells.map((c) => [[c.c, c.r].join(), c]));
+  if (!byKey.has(selected)) selected = "";
+  if (!cells.length) nodes.append(el("p", "muted", "暂无节点"));
+  for (const [key, c] of byKey) {
+    const name = c.text || c.icon || names[c.appearance] || "未分色";
+    const pos = Math.round(c.x) + ", " + Math.round(c.y);
+    log.push("(" + key + ") " + name + "　" + pos);
+    const group = svg("g", { "data-key": key });
+    const label = svg("text", { x: c.x + 10, y: c.y - 9 });
+    label.textContent = key;
+    group.append(svg("circle", { cx: c.x, cy: c.y, r: 8 }), label);
+    centers.append(group);
+    const row = el("button", "cell-row");
+    row.append(el("small", "", key), el("span", "", name), el("small", "", pos));
+    const mark = () => {
+      group.classList.toggle("focused", key === selected);
+      row.setAttribute("aria-pressed", key === selected);
+    };
+    mark();
+    group.onclick = row.onclick = () => {
+      if (id("centers").classList.contains("off")) id("points").click();
+      selected = selected === key ? "" : key;
+      nodes.querySelector("[aria-pressed=true]")?.setAttribute("aria-pressed", "false");
+      centers.querySelector(".focused")?.classList.remove("focused");
+      mark();
+      showLog(false);
+      row.scrollIntoView({ block: "nearest" });
+    };
+    nodes.append(row);
   }
-  writeLog(status.shot ? status : (last || status));
+  for (const link of links) {
+    const a = byKey.get(link.a.join()),
+      b = byKey.get(link.b.join());
+    log.push("(" + link.a.join() + ") → (" + link.b.join() + ") " + (link.sure ? "检出" : "待确认"));
+    if (a && b)
+      paths.append(
+        svg("line", { x1: a.x, y1: a.y, x2: b.x, y2: b.y, class: link.sure ? "sure" : "unsure" }),
+      );
+  }
+  nodes.scrollTop = scroll;
+  id("debug-log").textContent = log.join("\n") || "暂无记录";
 }
-
-desk.lastShot().then(show);
-desk.onStatus(show);
+function update(status) {
+  current = status;
+  if (!status?.shot || status.reset) freeze(false);
+  else if (!frozen) draw(status);
+}
+draw(null);
+desk.onStatus((status) => {
+  received = true;
+  update(status);
+});
+desk
+  .lastShot()
+  .then((status) => {
+    if (!received) update(status);
+  })
+  .catch(() => {
+    if (!received) update({ text: "读取最近画面失败" });
+  });

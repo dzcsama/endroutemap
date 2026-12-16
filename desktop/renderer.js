@@ -1,58 +1,97 @@
-var selectedId = "";
-var selectedName = "";
-var video = document.createElement("video");
-var canvas = document.createElement("canvas");
-var canvasCtx = canvas.getContext("2d", { willReadFrequently: true });
+"use strict";
+const { id, el } = ui;
+const board = createBoard(desk);
+const picker = id("image-file"),
+  windows = id("windows");
+let mode = "home",
+  paused = false,
+  session = 0,
+  refreshId = 0,
+  atlasData = null;
+let toastTimer,
+  deferred = null;
+function notify(text) {
+  id("toast").textContent = text;
+  id("toast").hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (id("toast").hidden = true), 3800);
+}
+function sourceState(message = "") {
+  id("start").disabled = !windows.value;
+  id("home-note").hidden = !message;
+  id("home-note").textContent = message;
+}
+async function refresh() {
+  const ticket = ++refreshId;
+  const last = windows.value;
+  id("refresh").disabled = true;
+  sourceState();
+  id("start").disabled = true;
+  windows.disabled = true;
+  try {
+    const list = await desk.listWindows();
+    if (ticket !== refreshId) return;
+    const selected = routes.chooseWindow(list, last);
+    windows.replaceChildren(new Option(list.length ? "选择游戏窗口" : "未找到可采集窗口", ""));
+    for (const item of list) windows.add(new Option(item.name, item.id));
+    windows.value = selected?.id || "";
+    windows.disabled = !list.length;
+    sourceState(list.length ? "" : "请启动游戏后刷新，或直接导入截图。");
+  } catch {
+    windows.replaceChildren(new Option("未获取到窗口", ""));
+    sourceState("读取窗口失败，请检查录屏权限后刷新。");
+  } finally {
+    if (ticket === refreshId) id("refresh").disabled = false;
+  }
+}
+windows.onchange = () => sourceState();
+id("refresh").onclick = refresh;
+function wait(title, detail = "") {
+  board.clear();
+  id("empty-title").textContent = title;
+  id("notice").textContent = detail;
+}
+function enter(next, name = "") {
+  if (mode === "image") desk.stop().catch(() => notify("未能清除调试画面。"));
+  deferred = null;
+  mode = next;
+  paused = false;
+  id("pause").textContent = "暂停识别";
+  id("pause").setAttribute("aria-pressed", "false");
+  document.body.classList.toggle("in-map", next !== "home");
+  id("home").hidden = next !== "home";
+  id("workspace").hidden = next === "home";
+  id("source-mode").textContent = { live: "实时识别", image: "本地截图", atlas: "地图图鉴" }[mode] || "";
+  id("source-name").textContent = name;
+  id("source-name").title = name;
+  id("pause").hidden = mode !== "live";
+  id("atlas-tools").hidden = mode !== "atlas";
+  id("atlas").disabled = mode === "live";
+  id("atlas").setAttribute("aria-pressed", mode === "atlas");
+  id("replace").hidden = mode === "live";
+  id("replace").lastElementChild.textContent = mode === "image" ? "重新导入" : "导入截图";
+  id("stop").lastElementChild.textContent = mode === "live" ? "停止采集" : "返回";
+  id("toast").hidden = true;
+  wait("正在识别…", "请保持游戏地图完整可见");
+}
+function showReport(result) {
+  if (!result?.nodes?.length) {
+    wait(
+      mode === "live" ? "等待地图画面" : "暂未定位布局",
+      result?.text || "请使用完整的第 1、2、4 层地图截图。",
+    );
+    return;
+  }
+  board.render(result);
+}
+const video = document.createElement("video");
+const canvas = document.createElement("canvas");
+const canvasCtx = canvas.getContext("2d", { willReadFrequently: true });
 
 video.muted = true;
 video.setAttribute("playsinline", "");
 video.style.cssText = "position:absolute;width:1px;height:1px;opacity:0;pointer-events:none";
 document.body.appendChild(video);
-
-var windows = document.getElementById("windows");
-var statusLine = document.getElementById("status");
-
-/* 名字里带明日方舟的窗口不止游戏本体. 优先精确名字, 避开浏览器. */
-function windowRank(name) {
-  if (name.indexOf("树海路引") >= 0) return 100;
-  var score = 50;
-  if (name === "明日方舟" || name === "Arknights") score = 0;
-  else if (name.indexOf("明日方舟") >= 0) score = 2;
-  else if (name.indexOf("Arknights") >= 0) score = 3;
-  if (/Chrome|Edge|Firefox|Cursor|浏览器/.test(name)) score += 20;
-  return score;
-}
-
-function rememberSelection() {
-  var option = windows.options[windows.selectedIndex];
-  selectedId = option ? option.value : "";
-  selectedName = option ? option.textContent : "";
-  if (selectedName) statusLine.textContent = "当前选择: " + selectedName;
-}
-
-function refresh() {
-  desk.listWindows().then(function (list) {
-    windows.innerHTML = "";
-    var best = -1;
-    var bestScore = 50;
-    list.forEach(function (item, index) {
-      var option = document.createElement("option");
-      option.value = item.id;
-      option.textContent = item.name;
-      windows.appendChild(option);
-      var score = windowRank(item.name);
-      if (score < bestScore) {
-        bestScore = score;
-        best = index;
-      }
-    });
-    if (best >= 0) windows.selectedIndex = best;
-    else if (windows.options.length) windows.selectedIndex = 0;
-    rememberSelection();
-  });
-}
-
-windows.addEventListener("change", rememberSelection);
 
 function sampleHash() {
   var data = canvasCtx.getImageData(0, 0, canvas.width, canvas.height).data;
@@ -73,406 +112,213 @@ function readFrame(frameHash, source = video) {
   canvasCtx.imageSmoothingQuality = "high";
   canvasCtx.drawImage(source, 0, 0, width, height);
   var hash = sampleHash();
-  var payload = hash === frameHash
-    ? { same: true, width: width, height: height }
-    : { png: canvas.toDataURL("image/png"), width: width, height: height };
+  var payload =
+    hash === frameHash
+      ? { same: true, width: width, height: height }
+      : { png: canvas.toDataURL("image/png"), width: width, height: height };
   return { hash, payload };
 }
 
-const picker = document.getElementById("image-file");
-const importButton = document.getElementById("import");
-let revision = 0;
-importButton.onclick = () => picker.click();
-picker.onchange = async () => {
-  const file = picker.files[0];
-  picker.value = "";
-  if (!file || importButton.disabled) return;
-  const current = ++revision;
-  showReport({map:false,text:"正在分析本地截图…"});
-  let bitmap;
-  try {
-    bitmap = await createImageBitmap(file);
-    if (current !== revision) return;
-    const {payload} = readFrame("",bitmap);
-    await desk.inspectImage(payload.png);
-  } catch {
-    if (current === revision) showReport({map:false,text:"无法分析截图，请选择完整的 PNG、JPEG 或 WebP 图片。"});
-  } finally {
-    bitmap?.close();
-  }
-};
-
-function stopCapture() {
-  revision++;
-  importButton.disabled = false;
-  capture.stop();
-  windows.classList.remove("is-hidden");
-  desk.stop();
-}
-
-var capture = createCapture({
+const capture = createCapture({
   video,
   readFrame,
   open: () => navigator.mediaDevices.getDisplayMedia({ video: true, audio: false }),
-  send: payload => desk.frame(payload),
+  send: (payload) => desk.frame(payload),
   onEnd(name, error) {
-    stopCapture();
-    statusLine.textContent = error
-      ? "没有采到 " + name + ". " + error.message
-      : "窗口采集中断. 来源: " + name;
-  }
+    home();
+    notify(error ? "采集失败，请检查窗口与录屏权限。" : "采集已中断，请重新选择窗口。");
+  },
 });
-
-document.getElementById("refresh").addEventListener("click", refresh);
-document.getElementById("start").addEventListener("click", function () {
-  rememberSelection();
-  if (!selectedId) {
-    statusLine.textContent = "还没有选择窗口.";
-    return;
+function home() {
+  session++;
+  if (mode === "live") {
+    capture.stop();
+    desk.stop().catch(() => notify("停止采集失败，请关闭程序。"));
   }
-  revision++;
-  importButton.disabled = true;
-  windows.classList.add("is-hidden");
-  desk.arm(selectedId, selectedName);
-  capture.start(selectedName);
-});
-document.getElementById("stop").addEventListener("click", stopCapture);
-document.getElementById("debug-open").addEventListener("click", function () { desk.openDebug(); });
-
-var map = document.getElementById("map");
-var lastMap = null;
-var lastKey = "";
-
-var ICON = {
-  "作战": "icons/combat.png",
-  "紧急作战": "icons/emergency-combat.png",
-  "险路尽头": "icons/danger-end.png",
-  "险路恶敌": "icons/danger-enemy.png",
-  "险路小径": "icons/danger-path.png",
-  "应急助力": "icons/emergency-aid.png",
-  "不期而遇": "icons/encounter.png",
-  "命运所指": "icons/fate-choice.png",
-  "先行一步": "icons/first-step.png",
-  "失与得": "icons/gain-loss.png",
-  "狭路相逢": "icons/narrow-meet.png",
-  "羽瞰点": "icons/overlook.png",
-  "诡意行商": "icons/rogue-trader.png",
-  "安全的角落": "icons/safe-corner.png",
-  "秘境行商": "icons/secret-trader.png",
-  "“居民”据点": "icons/settlement.png",
-  "曲折密道": "icons/winding-path.png",
-  "得偿所愿": "icons/wish.png",
-  "误入奇境": "icons/wrong-turn.png"
+  enter("home");
+  refresh();
+}
+id("start").onclick = () => {
+  if (!windows.value || mode !== "home") return;
+  const name = windows.selectedOptions[0].textContent;
+  session++;
+  enter("live", name);
+  try {
+    desk.arm(windows.value, name);
+    capture.start(name);
+  } catch {
+    home();
+    notify("启动失败，请刷新后重试。");
+  }
 };
-
-function cellClass(node) {
-  if (node.label === "起点") return "is-start";
-  if (node.label === "险路尽头") return "is-end";
-  if (node.label === "作战") return "is-combat";
-  if (node.label === "紧急作战") return "is-emergency";
-  if (node.label === "诡意行商") return "is-shop";
-  if (node.groups && node.groups.length === 1 && node.groups[0].name === "凶戾") return "is-unknown is-combat";
-  if (node.label === "未知") return "is-unknown";
-  return "is-miss";
-}
-
-function drawLinks(links, cells) {
-  var svg = map.querySelector(".map-links");
-  if (!svg) return;
-  while (svg.firstChild) svg.removeChild(svg.firstChild);
-  var origin = map.getBoundingClientRect();
-  svg.setAttribute("width", String(map.scrollWidth));
-  svg.setAttribute("height", String(map.scrollHeight));
-  (links || []).forEach(function (link) {
-    var a = cells[link.a[0] + "," + link.a[1]];
-    var b = cells[link.b[0] + "," + link.b[1]];
-    if (!a || !b) return;
-    var ar = a.getBoundingClientRect();
-    var br = b.getBoundingClientRect();
-    var x1 = ar.left + ar.width / 2 - origin.left + map.scrollLeft;
-    var y1 = ar.top + ar.height / 2 - origin.top + map.scrollTop;
-    var x2 = br.left + br.width / 2 - origin.left + map.scrollLeft;
-    var y2 = br.top + br.height / 2 - origin.top + map.scrollTop;
-    var dx = x2 - x1;
-    var dy = y2 - y1;
-    var len = Math.sqrt(dx * dx + dy * dy) || 1;
-    /* 线端离开图标一段, 通路留在两格之间. */
-    var gap = 30;
-    if (len < gap * 2 + 8) gap = Math.max(8, (len - 8) / 2);
-    var ux = dx / len;
-    var uy = dy / len;
-    var line = document.createElementNS(svg.namespaceURI, "line");
-    if (link.observed) line.classList.add("observed");
-    line.setAttribute("x1", String(x1 + ux * gap));
-    line.setAttribute("y1", String(y1 + uy * gap));
-    line.setAttribute("x2", String(x2 - ux * gap));
-    line.setAttribute("y2", String(y2 - uy * gap));
-    svg.appendChild(line);
-  });
-}
-
-var detail = document.getElementById("map-detail");
-let selectedCell = "";
-const oddsText = document.getElementById("odds-result");
-const defaultOdds = "选择事件查看可行分配占比，实际掉率未知。";
-
-function showDetail(node) {
-  if (!node) {
-    detail.textContent = "点击节点查看依据和距起点的最短步数";
+id("stop").onclick = home;
+id("pause").onclick = () => {
+  paused = !paused;
+  capture.setPaused(paused);
+  if (!paused && deferred) {
+    showReport(deferred);
+    deferred = null;
+  }
+  id("pause").textContent = paused ? "继续识别" : "暂停识别";
+  id("pause").setAttribute("aria-pressed", paused);
+  id("source-mode").textContent = paused ? "画面已暂停" : "实时识别";
+};
+desk.onStatus((result) => {
+  if (mode !== "live") return;
+  if (paused) deferred = result;
+  else showReport(result);
+});
+async function inspect(file) {
+  if (!file) return;
+  if (mode === "live") {
+    notify("请先停止实时采集。");
     return;
   }
-  const step = node.distance == null ? "距离未知" : "距起点 " + node.distance + " 步";
-  const title = document.createElement("strong");
-  title.textContent = node.label + "  ·  " + step;
-  const note = document.createElement("span");
-  note.textContent = "相对起点 (" + node.dc + ", " + node.dr + ")  ·  " + node.source +
-    (node.observed ? "" : "  ·  截图未读到该格");
-  detail.replaceChildren(title,note);
-  for (const group of node.groups || []) {
-    const row = document.createElement("div");
-    row.textContent = group.name + "  ·  " + group.list.join("、");
-    detail.appendChild(row);
+  if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
+    notify("请使用 PNG、JPEG 或 WebP 图片。");
+    return;
+  }
+  const ticket = ++session;
+  enter("image", file.name || "剪贴板");
+  let bitmap;
+  try {
+    bitmap = await createImageBitmap(file);
+    if (ticket !== session) return;
+    const { payload } = readFrame("", bitmap);
+    const result = await desk.inspectImage(payload.png);
+    if (ticket === session) showReport(result);
+  } catch {
+    if (ticket === session) wait("截图读取失败", "请检查图片是否完整，或重新导入。");
+  } finally {
+    bitmap?.close();
   }
 }
-
-/* 只把单独的诡秘未知拿来查. 凶戾不在这里. */
-function mysteryList(node) {
-  var list = [];
-  if (!node || node.label !== "未知" || !node.groups || node.groups.length !== 1) return list;
-  if (node.groups[0].name !== "诡秘") return list;
-  node.groups[0].list.forEach(function (name) {
-    if (list.indexOf(name) < 0) list.push(name);
-  });
-  return list;
-}
-
-function nodeKey(node) {
-  return node.c + "," + node.r;
-}
-
-var pickedEvent = "";
-
-function mysterySlots(status) {
-  var slots = [];
-  (status.nodes || []).forEach(function (node) {
-    var list = mysteryList(node);
-    if (!list.length) return;
-    slots.push({ key: nodeKey(node), list: list });
-  });
-  return slots;
-}
-
-function paintOdds(eventName, marks) {
-  var src = ICON[eventName];
-  map.querySelectorAll(".map-cell").forEach(function (cell) {
-    var old = cell.querySelector(".map-odds");
-    if (old) cell.removeChild(old);
-    var percent = marks[cell.dataset.key];
-    if (!percent) return;
-    cell.classList.add("is-odds");
-    var img = cell.querySelector(".map-icon");
-    if (img && src) {
-      img.src = src;
+id("import").onclick = id("replace").onclick = () => picker.click();
+picker.onchange = () => {
+  const file = picker.files[0];
+  picker.value = "";
+  inspect(file);
+};
+const dialogOpen = () => !!document.querySelector("dialog[open]");
+window.addEventListener("paste", (e) => {
+  if (!dialogOpen() && e.clipboardData.files.length) {
+    e.preventDefault();
+    inspect(e.clipboardData.files[0]);
+  }
+});
+window.addEventListener("dragover", (e) => {
+  e.preventDefault();
+  if (!dialogOpen() && mode !== "live" && e.dataTransfer.types.includes("Files")) id("drop").hidden = false;
+});
+window.addEventListener("dragleave", (e) => {
+  if (!e.relatedTarget) id("drop").hidden = true;
+});
+window.addEventListener("drop", (e) => {
+  e.preventDefault();
+  id("drop").hidden = true;
+  if (!dialogOpen()) inspect(e.dataTransfer.files[0]);
+});
+window.addEventListener("keydown", (e) => {
+  if (dialogOpen()) return;
+  if (e.key === "Escape" && mode !== "home") board.deselect();
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "o" && mode !== "live") {
+    e.preventDefault();
+    picker.click();
+  }
+});
+id("atlas").onclick = async () => {
+  if (mode === "atlas") {
+    home();
+    return;
+  }
+  if (mode === "live") return;
+  const ticket = ++session;
+  enter("atlas");
+  wait("载入图鉴…");
+  try {
+    const data = atlasData || (await desk.atlas());
+    if (ticket !== session) return;
+    if (!atlasData) {
+      atlasData = data;
+      for (const floor of new Set(data.map((item) => item.floor)))
+        id("floor").add(new Option("第 " + floor + " 层", floor));
     }
-    var badge = document.createElement("p");
-    badge.className = "map-odds";
-    badge.textContent = percent;
-    cell.appendChild(badge);
-  });
+    fillLayouts();
+  } catch {
+    if (ticket === session) wait("无法载入布局", "请检查布局文件是否完整。");
+  }
+};
+function fillLayouts() {
+  const last = id("layout").value;
+  id("layout").replaceChildren();
+  const list = atlasData.filter((item) => item.floor === Number(id("floor").value));
+  for (const item of list) id("layout").add(new Option("布局 " + item.layoutId, item.layoutId));
+  if (list.some((item) => item.layoutId === last)) id("layout").value = last;
+  id("layout").onchange();
 }
+id("floor").onchange = fillLayouts;
+id("layout").onchange = () => showReport(atlasData.find((item) => item.layoutId === id("layout").value));
 
-function showEvent(eventName) {
-  var result = document.getElementById("odds-result");
-  if (!lastMap) return;
-  const snapshot = lastMap;
-  var slots = mysterySlots(lastMap);
-  desk.odds({
-    floor: lastMap.floor,
-    seen: lastMap.seen || {},
-    slots: slots,
-    event: eventName
-  }).then(function (out) {
-    if (snapshot !== lastMap || pickedEvent !== eventName) return;
-    if (!out.ok) {
-      result.textContent = out.reason;
+id("debug-open").onclick = () => desk.openDebug().catch(() => notify("调试窗口打开失败。"));
+id("pin").onclick = async () => {
+  const pinned = id("pin").getAttribute("aria-pressed") === "true";
+  try {
+    const value = await desk.pin(!pinned);
+    id("pin").setAttribute("aria-pressed", value);
+    notify(value ? "窗口已置顶" : "已取消置顶");
+  } catch {
+    notify("无法设置窗口置顶。");
+  }
+};
+for (const b of document.querySelectorAll(".close")) b.onclick = () => b.closest("dialog").close();
+for (const dialog of document.querySelectorAll("dialog")) {
+  dialog.onclick = (e) => {
+    const r = dialog.getBoundingClientRect();
+    if (
+      e.target === dialog &&
+      (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)
+    )
+      dialog.close();
+  };
+}
+id("help").onclick = () => id("instructions").showModal();
+const hiddenName = id("hidden-name"),
+  hiddenList = id("hidden-list"),
+  hiddenResult = id("hidden-result");
+let searchId = 0;
+id("hidden-open").onclick = () => {
+  id("hidden-box").showModal();
+  hiddenName.select();
+  lookup();
+};
+async function lookup() {
+  const ticket = ++searchId;
+  const name = hiddenName.value.trim();
+  hiddenList.replaceChildren();
+  hiddenResult.textContent = name ? "查询中…" : "选择关卡，对照基础敌人数判断是否可能出现隐藏敌人。";
+  try {
+    const hits = name ? await desk.hiddenSearch(name) : ["猎犬病原", "遗忘时间", "无主地", "灌水贤者"];
+    if (ticket !== searchId) return;
+    if (name && hits.length <= 1) {
+      const text = await desk.hidden(name);
+      if (ticket === searchId) hiddenResult.textContent = text;
       return;
     }
-    paintOdds(eventName, out.marks || {});
-    result.textContent = eventName + "  ·  可行分配等权计算，实际掉率未知。";
-  });
-}
-
-function fillEventIcons(status) {
-  var bar = document.getElementById("odds-icons");
-  if (!bar) return;
-  var names = [];
-  mysterySlots(status).forEach(function (slot) {
-    slot.list.forEach(function (name) {
-      if (ICON[name] && names.indexOf(name) < 0) names.push(name);
-    });
-  });
-  if (pickedEvent && names.indexOf(pickedEvent) < 0) pickedEvent = "";
-  bar.innerHTML = "";
-  names.forEach(function (name) {
-    var button = document.createElement("button");
-    button.type = "button";
-    button.className = "odds-pick";
-    button.title = name;
-    button.setAttribute("aria-label", name);
-    if (name === pickedEvent) button.classList.add("is-on");
-    var img = document.createElement("img");
-    img.src = ICON[name];
-    img.alt = "";
-    button.appendChild(img);
-    button.addEventListener("click", function () {
-      pickedEvent = pickedEvent === name ? "" : name;
-      drawMap(lastMap);
-    });
-    bar.appendChild(button);
-  });
-  if (pickedEvent) showEvent(pickedEvent);
-}
-
-function drawMap(status) {
-  if (lastMap?.layoutId !== status.layoutId) {
-    selectedCell = "";
-    pickedEvent = "";
-    map.scrollLeft = 0;
-  }
-  lastMap = status;
-  map.replaceChildren();
-  oddsText.textContent = defaultOdds;
-  showDetail(null);
-  map.style.gridTemplateColumns = "repeat(" + (status.cols || 1) + ", 56px)";
-  var svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("class", "map-links");
-  map.appendChild(svg);
-  var cells = {};
-  (status.nodes || []).forEach(function (node) {
-    if (node.c == null || node.r == null) return;
-    var cell = document.createElement("button");
-    cell.type = "button";
-    cell.className = "map-cell " + cellClass(node);
-    cell.style.gridColumn = String(node.c + 1);
-    cell.style.gridRow = String(node.r + 1);
-    if (node.label === "起点") {
-      var ring = document.createElement("div");
-      ring.className = "map-start";
-      cell.appendChild(ring);
-    } else if (node.label === "林间空地") {
-      var clearing = document.createElement("div");
-      clearing.className = "map-clearing";
-      cell.appendChild(clearing);
-    } else if (node.label === "人物") {
-      var here = document.createElement("div");
-      here.className = "map-player";
-      cell.appendChild(here);
-    } else if (node.label === "未知") {
-      const mystery = node.groups.length === 1 && node.groups[0].name === "诡秘";
-      const ferocity = node.groups.length === 1 && node.groups[0].name === "凶戾";
-      if (mystery || ferocity) {
-        const icon = document.createElement("img");
-        icon.className = "map-icon";
-        icon.src = mystery ? "icons/unknown-mystery.png" : "icons/unknown-ferocity.png";
-        icon.alt = "";
-        cell.appendChild(icon);
-      } else cell.textContent = "?";
-    } else if (ICON[node.label]) {
-      var img = document.createElement("img");
-      img.className = "map-icon";
-      img.src = ICON[node.label];
-      img.alt = "";
-      cell.appendChild(img);
+    if (name) hiddenResult.textContent = "找到 " + hits.length + " 个关卡，请选择。";
+    for (const title of hits) {
+      const b = el("button", "stage", title);
+      b.onclick = () => {
+        hiddenName.value = title;
+        lookup();
+      };
+      hiddenList.append(b);
     }
-    if (!cell.childNodes.length) cell.textContent = "?";
-    if (!node.observed) cell.classList.add("unseen");
-    const caption = document.createElement("span");
-    caption.className = "node-label";
-    caption.textContent = node.source === "规则推断" ? "推测·" + node.label :
-      node.label === "未知" ? node.candidates.length + " 个候选" : node.label;
-    cell.appendChild(caption);
-    cell.title = node.label + " · " + node.source + (node.observed ? "" : " · 未观测");
-    cell.dataset.key = nodeKey(node);
-    if (cell.dataset.key === selectedCell) {
-      cell.classList.add("is-pick");
-      showDetail(node);
-    }
-    cell.addEventListener("click", function () {
-      selectedCell = cell.dataset.key;
-      map.querySelectorAll(".map-cell").forEach(function (item) { item.classList.remove("is-pick"); });
-      cell.classList.add("is-pick");
-      showDetail(node);
-    });
-    cells[node.c + "," + node.r] = cell;
-    map.appendChild(cell);
-  });
-  requestAnimationFrame(function () { if (svg.isConnected) drawLinks(status.links, cells); });
-  fillEventIcons(status);
-}
-
-function showReport(status) {
-  statusLine.textContent = status.text || "";
-  if (status.map === false || !status.nodes?.length) {
-    lastKey = "";
-    lastMap = null;
-    pickedEvent = "";
-    selectedCell = "";
-    map.replaceChildren();
-    detail.replaceChildren();
-    oddsText.textContent = "";
-    document.getElementById("odds-icons").replaceChildren();
-    return;
+  } catch {
+    if (ticket === searchId) hiddenResult.textContent = "关卡查询失败。";
   }
-  const key = JSON.stringify([status.layoutId,status.nodes,status.links,status.seen]);
-  if (key === lastKey) return;
-  lastKey = key;
-  drawMap(status);
 }
-
-window.addEventListener("resize", function () {
-  if (!lastMap) return;
-  drawMap(lastMap);
-});
-desk.onStatus(showReport);
+hiddenName.oninput = lookup;
+hiddenName.onkeydown = (e) => {
+  if (e.key === "Enter" && !e.isComposing) hiddenList.firstElementChild?.click();
+};
 refresh();
-
-var hiddenBox = document.getElementById("hidden-box");
-var hiddenResult = document.getElementById("hidden-result");
-var hiddenName = document.getElementById("hidden-name");
-var hiddenList = document.getElementById("hidden-list");
-
-function fillHiddenList(names) {
-  hiddenList.innerHTML = "";
-  var typed = hiddenName.value.replace(/\s/g, "");
-  if (!names || !names.length || (names.length === 1 && names[0] === typed)) {
-    hiddenList.classList.add("is-hidden");
-    return;
-  }
-  names.forEach(function (name) {
-    var button = document.createElement("button");
-    button.type = "button";
-    button.className = "hidden-item";
-    button.textContent = name;
-    button.addEventListener("click", function () {
-      hiddenName.value = name;
-      hiddenList.classList.add("is-hidden");
-      loadHidden(name);
-    });
-    hiddenList.appendChild(button);
-  });
-  hiddenList.classList.remove("is-hidden");
-}
-
-document.getElementById("hidden-open").addEventListener("click", function () {
-  hiddenBox.classList.toggle("is-hidden");
-});
-function loadHidden(name) {
-  desk.hidden(name).then(function (text) {
-    hiddenResult.textContent = text || "";
-  });
-}
-
-hiddenName.addEventListener("input", function () {
-  desk.hiddenSearch(hiddenName.value).then(fillHiddenList);
-  loadHidden(hiddenName.value);
-});

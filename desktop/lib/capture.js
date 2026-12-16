@@ -23,6 +23,10 @@ function createCapture({ video, open, readFrame, send, onEnd }) {
 
   async function tick(session) {
     if (session !== current) return;
+    if (session.paused) {
+      session.timer = setTimeout(() => tick(session), 200);
+      return;
+    }
     let delay = 400;
     if (video.videoWidth && video.videoHeight) {
       try {
@@ -56,7 +60,10 @@ function createCapture({ video, open, readFrame, send, onEnd }) {
     }
   }
 
-  return { start, stop };
+  function setPaused(value) {
+    if (current) current.paused = value;
+  }
+  return { start, stop, setPaused };
 }
 
 if (typeof module !== "undefined") module.exports = createCapture;

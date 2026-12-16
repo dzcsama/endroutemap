@@ -499,4 +499,4 @@ function keepKnown(previous, next) {
   return next;
 }
 
-module.exports = { buildReport: buildReport, keepKnown: keepKnown };
+module.exports = { loadLayouts, buildReport: buildReport, keepKnown: keepKnown };

@@ -1,6 +1,8 @@
 const { contextBridge, ipcRenderer } = require("electron");
 
 contextBridge.exposeInMainWorld("desk", {
+  atlas: () => ipcRenderer.invoke("atlas"),
+  pin: enabled => ipcRenderer.invoke("pin", enabled),
   listWindows: function () { return ipcRenderer.invoke("list-windows"); },
   arm: function (id, name) { return ipcRenderer.sendSync("arm-capture", { id: id, name: name }); },
   inspectImage: png => ipcRenderer.invoke("inspect-image", png),
