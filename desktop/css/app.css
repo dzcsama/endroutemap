@@ -455,6 +455,45 @@ kbd {
   padding: 0 4px;
   font: 12px var(--code);
 }
+#forest {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: -1;
+  pointer-events: none;
+  mask-image: linear-gradient(transparent 6%, black 18%, black 88%, transparent 96%);
+}
+#motion {
+  padding: 4px;
+  font-size: 13px;
+  letter-spacing: 0.08em;
+}
+#motion span {
+  width: 32px;
+  height: 16px;
+  border: 1px solid currentColor;
+  padding: 3px 5px;
+  opacity: 0.78;
+}
+#motion span::before {
+  content: "";
+  display: block;
+  width: 8px;
+  height: 8px;
+  background: currentColor;
+  transform: rotate(45deg);
+}
+#motion[aria-checked="true"] {
+  color: var(--gold);
+}
+#motion[aria-checked="true"] span {
+  background: #eec48128;
+  opacity: 1;
+}
+#motion[aria-checked="true"] span::before {
+  transform: translateX(12px) rotate(45deg);
+}
 footer {
   position: absolute;
   bottom: 24px;

@@ -4,6 +4,10 @@
 
 ![主页，选择窗口或导入截图](../docs/images/desktop-home.jpg)
 
+[查看主页动效预览](../docs/images/desktop-motion.webp)
+
+首页右下角的「环境动效」可以切换林雾、萤火、落叶和水面涟漪。首次启动时跟随系统的「减少动态效果」设置，手动切换后会记住选择。进入识别页、地图图鉴或最小化窗口时暂停绘制。
+
 ## Windows 上运行
 
 使用 Node.js 24 LTS，在仓库根目录打开 PowerShell。首次运行先安装依赖。

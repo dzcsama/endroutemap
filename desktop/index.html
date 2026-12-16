@@ -32,6 +32,7 @@
       </nav>
     </header>
     <main id="home">
+      <canvas id="forest" hidden aria-hidden="true"></canvas>
       <div class="hero">
         <div class="ornament"><i></i><b>BLACKSTREAM</b><i></i></div>
         <h1>树海路引</h1>
@@ -58,7 +59,11 @@
         <div id="home-note" role="status" hidden></div>
       </section>
       <footer>
-        <span data-icon="lock">仅在本机处理画面</span><i></i><small>树海路引　/　路线辅助</small>
+        <span data-icon="lock">仅在本机处理画面</span>
+        <i></i>
+        <button id="motion" type="button" role="switch" aria-checked="false" hidden>
+          环境动效<span aria-hidden="true"></span>
+        </button>
       </footer>
     </main>
     <main id="workspace" hidden>
@@ -164,5 +169,6 @@
     <script src="lib/capture.js"></script>
     <script src="lib/board.js"></script>
     <script src="renderer.js"></script>
+    <script src="lib/forest.js"></script>
   </body>
 </html>
