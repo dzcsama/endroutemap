@@ -28,3 +28,21 @@ function distances(links, start) {
 }
 
 module.exports = { distances: distances };
+
+// 统计表采用的距离口径将同一尽头的各入口视为相邻。绝不把这些边写进路线图。
+function surveyDistances(layout, start) {
+  const edges = layout.links.slice();
+  layout.grid.forEach((row, r) => row.forEach((ch, c) => {
+    if (ch !== "E") return;
+    const entrances = [];
+    for (const [a,b] of layout.links) {
+      if (a[0] === c && a[1] === r) entrances.push(b);
+      if (b[0] === c && b[1] === r) entrances.push(a);
+    }
+    entrances.forEach((a,i) => {
+      for(let j=0;j<i;j++) edges.push([a,entrances[j]]);
+    });
+  }));
+  return distances(edges,start);
+}
+module.exports.surveyDistances = surveyDistances;

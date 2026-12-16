@@ -1,4 +1,4 @@
-function createBoard(api) {
+function createBoard() {
   const { el, icon, svg, id } = ui;
   const { key } = routes;
   const ICON = {
@@ -33,7 +33,6 @@ function createBoard(api) {
     lines = [],
     zoom = 1,
     active = "",
-    query = 0,
     signature = "";
   const tones = {
     起点: "origin",
@@ -110,11 +109,19 @@ function createBoard(api) {
       if (n.source === "规则推断")
         info.append(el("p", "muted", "根据距离和事件数量推断，仍需在游戏中确认。"));
       if (n.label === "类型未定") info.append(el("p", "muted", "此处有节点，具体事件随对局变化。"));
+      const estimate = data.forecast?.rows[key(n)];
+      if (estimate)
+        info.append(el("p", "muted", "统计距离 " + n.surveyDistance + " 步 · 下方为样本加权估计"));
       for (const group of n.groups) {
         info.append(el("div", "section-title", group.name + "候选 · " + group.list.length));
         const list = el("div", "choices");
         for (const name of group.list) {
           const item = el("div", "candidate", name);
+          if (estimate) {
+            const p = estimate.probs[name];
+            item.classList.add("with-estimate");
+            item.append(el("b", "", p ? percent(p) : "排除"));
+          }
           item.prepend(nodeImage({ label: name }));
           list.append(item);
         }
@@ -151,62 +158,139 @@ function createBoard(api) {
     });
     info.scrollTop = scroll;
   }
-  function resetMarks() {
-    query++;
-    active = "";
-    for (const b of cells.values()) {
-      b.classList.remove("has-odds");
-      b.querySelector(".percent")?.remove();
-    }
-    id("odds-result").textContent = "";
-    for (const b of id("odds-icons").children) b.setAttribute("aria-pressed", "false");
+  function percent(p) {
+    if (p > 0 && p < 0.001) return "<0.1%";
+    if (p > 0.999 && p < 1 - 1e-9) return ">99.9%";
+    return Math.min(100, Math.round(p * 1000) / 10) + "%";
   }
-  async function distribution(name, b) {
-    const same = active === name;
-    resetMarks();
-    if (same) return;
-    select("");
-    active = name;
-    b.setAttribute("aria-pressed", "true");
-    const ticket = query;
-    const message = id("odds-result");
-    message.textContent = "计算中…";
-    try {
-      const out = await api.odds({
-        floor: data.floor,
-        seen: data.seen || {},
-        slots: routes.slots(data),
-        event: name,
-      });
-      if (ticket !== query) return;
-      if (!out.ok) {
-        message.textContent = out.reason;
-        return;
-      }
-      const results = Object.entries(out.marks);
-      for (const [k, pct] of results) {
-        const cell = cells.get(k);
-        if (cell) {
-          cell.classList.add("has-odds");
-          cell.append(el("b", "percent", pct));
-        }
-      }
-      message.textContent =
-        name + "　·　" + (results.length ? "符合条件的节点 " + results.length + " 个" : "没有可行分配");
-    } catch {
-      if (ticket === query) message.textContent = "无法计算分布，请重试。";
+  function resetMarks() {
+    for (const b of cells.values()) {
+      b.classList.remove("has-odds", "best", "located", "alternative");
+      b.querySelector(".percent")?.remove();
+      b.title = b.dataset.baseTitle;
+      b.setAttribute("aria-label", b.title);
     }
+    id("map-target").hidden = true;
+  }
+
+  function mark(node, text, style) {
+    const b = cells.get(key(node));
+    b.classList.add(style);
+    if (style !== "located") {
+      b.classList.add("has-odds");
+      b.append(el("b", "percent", text));
+    }
+    b.title += " · " + active + " " + text;
+    b.setAttribute("aria-label", b.title);
+  }
+  function choose(name) {
+    active = name;
+    events.scrollTop = 0;
+    select("");
+    distribution();
+  }
+  function locate(node) {
+    select(selected === key(node) ? "" : key(node), true);
+    showEvidence();
+  }
+  function showEvidence() {
+    const { candidates, known, limit } = routes.rank(data, active);
+    const current = candidates.find((x) => key(x.node) === selected);
+    const box = id("odds-result");
+    for (const b of events.querySelectorAll(".location"))
+      b.setAttribute("aria-pressed", b.dataset.key === selected);
+    const match = known.find((n) => key(n) === selected);
+    const candidate = current || candidates[0];
+    if (match) {
+      box.textContent = match.label + " · " + match.source + " · 距起点 " + step(match);
+    } else if (candidate) {
+      const { node, hits, samples } = candidate;
+      const stat = samples ? "同距记录 " + hits + " / " + samples : "该距离无样本，按规则估算";
+      box.textContent = (current ? "所选" : "首选") + " · 统计 " + node.surveyDistance + " 步 · " + stat;
+    } else {
+      box.textContent = data.forecast.reason
+        ? ""
+        : known.length >= limit
+          ? "已达到当前规则上限。"
+          : "已观测的未知诡秘中没有该目标的候选格。";
+    }
+  }
+  function location(node, value, rank) {
+    const b = button("", "location", () => locate(node));
+    b.dataset.key = key(node);
+    const coords = "(" + node.dc + ", " + node.dr + ")";
+    b.append(
+      rank ? el("span", "ordinal", rank) : nodeImage(node),
+      el("span", "", coords),
+      el("small", "", step(node)),
+      el("b", "", value),
+    );
+    b.title = "从起点查看路线 · " + coords + " · " + node.label + " · " + value;
+    return b;
+  }
+  function distribution() {
+    resetMarks();
+    const forecast = data.forecast;
+    const primary = routes.priority(data.floor);
+    const bar = id("odds-icons");
+    bar.replaceChildren();
+    for (const name of primary) {
+      const b = button(name, "event-option", () => choose(name));
+      b.prepend(nodeImage({ label: name === "任一行商" ? "诡意行商" : name }));
+      b.setAttribute("aria-pressed", name === active);
+      const matches = routes.rank(data, name);
+      b.title = name + " · 已定位 " + matches.known.length + " · 候选 " + matches.candidates.length;
+      bar.append(b);
+    }
+    const more = id("other-events");
+    more.replaceChildren(new Option("其他事件…", ""));
+    for (const name of forecast.events) if (!primary.includes(name)) more.add(new Option(name, name));
+    more.value = primary.includes(active) ? "" : active;
+    const { known, candidates } = routes.rank(data, active);
+    const target = id("map-target");
+    target.textContent = active + (candidates.length ? " · 估算" : "");
+    target.hidden = false;
+    const list = id("locations");
+    list.replaceChildren();
+    id("target-title").textContent = active + " · " + candidates.length + " 格候选";
+    id("sample-note").textContent =
+      "路标档案馆 · 本层 " + forecast.maps.toLocaleString("zh-CN") + " 张地图";
+    id("constraint-note").textContent = forecast.reason;
+    id("constraint-note").hidden = !forecast.reason;
+    if (known.length) {
+      list.append(el("div", "group-label", "已定位 · " + known.length));
+      for (const node of known) {
+        const status = node.source === "规则推断" ? "推断" : node.source === "布局" ? "固定" : "已识别";
+        mark(node, status, "located");
+        list.append(location(node, status));
+      }
+    }
+    if (candidates.length) list.append(el("div", "group-label", "候选格 · 按估计值排序"));
+    let rank = 0;
+    for (const [i, item] of candidates.entries()) {
+      const { node, probability } = item;
+      const value = percent(probability);
+      if (!i || value !== percent(candidates[i - 1].probability)) rank = i + 1;
+      mark(node, value, rank === 1 ? "best" : "alternative");
+      const row = location(node, value, rank);
+      row.classList.toggle("top-rank", rank === 1);
+      list.append(row);
+    }
+    if (selected && !cells.get(selected)?.matches(".located,.has-odds")) select("");
+    showEvidence();
   }
   function tab(odds) {
-    if (!odds) resetMarks();
-    else if (data) select("");
-    events.hidden = !odds;
-    info.hidden = odds;
-    id("detail-tab").setAttribute("aria-pressed", !odds);
-    id("odds-tab").setAttribute("aria-pressed", odds);
+    const on = odds && !!data?.forecast;
+    events.hidden = !on;
+    info.hidden = on;
+    id("detail-tab").setAttribute("aria-pressed", !on);
+    id("odds-tab").setAttribute("aria-pressed", on);
+    if (on) distribution();
+    else resetMarks();
   }
   id("detail-tab").onclick = () => tab(false);
   id("odds-tab").onclick = () => tab(true);
+  id("other-events").onchange = (e) => choose(e.target.value || routes.priority(data.floor)[0]);
   function size() {
     if (!data || !view.clientWidth) return;
     const { cols, rows } = data;
@@ -288,7 +372,7 @@ function createBoard(api) {
     signature = sig;
     const same = data?.layoutId === result.layoutId && !!data?.atlas === !!result.atlas;
     const eventName = same ? active : "";
-    const wasOdds = same && !events.hidden;
+    const wasOdds = same ? !events.hidden : !!result.forecast;
     if (!same) {
       selected = "";
       zoom = 1;
@@ -331,6 +415,7 @@ function createBoard(api) {
     for (const n of nodes) {
       const k = key(n);
       const cell = button("", "map-cell " + (tones[n.label] || "event"), () => {
+        if (!events.hidden && cell.matches(".has-odds,.located")) return locate(n);
         tab(false);
         info.scrollTop = 0;
         select(selected === k ? "" : k);
@@ -341,6 +426,7 @@ function createBoard(api) {
       cell.style.top = ((n.r + 0.5) / rows) * 100 + "%";
       const label = noun(n);
       cell.title = label + " · " + step(n) + " · " + n.source + " (" + n.dc + ", " + n.dr + ")";
+      cell.dataset.baseTitle = cell.title;
       cell.setAttribute("aria-label", cell.title);
       const face = el("span", "face");
       if (!["林间空地", "类型未定", "人物"].includes(n.label)) face.append(nodeImage(n));
@@ -362,20 +448,18 @@ function createBoard(api) {
       map.append(cell);
     }
     size();
-    const names = new Set(routes.slots(data).flatMap((s) => s.list));
-    const bar = id("odds-icons");
-    bar.replaceChildren();
-    id("odds-tab").disabled = !!data.atlas;
-    tab(wasOdds);
-    select(cells.has(selected) ? selected : "");
-    if (!names.size) bar.append(el("p", "muted", "没有可计算的未知诡秘节点。"));
-    for (const name of names) {
-      const b = button(name, "event-option", () => distribution(name, b));
-      b.prepend(nodeImage({ label: name }));
-      b.setAttribute("aria-pressed", "false");
-      bar.append(b);
-      if (eventName === name) distribution(name, b);
+    id("odds-tab").disabled = !data.forecast;
+    if (data.forecast) {
+      const primary = routes.priority(data.floor);
+      active =
+        eventName ||
+        primary.find((name) => routes.rank(data, name).candidates.length) ||
+        primary.find((name) => routes.rank(data, name).known.length) ||
+        primary[0];
+      if (!same) events.scrollTop = 0;
     }
+    select(cells.has(selected) ? selected : "");
+    tab(wasOdds);
     if (focused) cells.get(focused)?.focus({ preventScroll: true });
   }
   return {

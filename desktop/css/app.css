@@ -1241,3 +1241,160 @@ aside {
 .map-cell {
   scroll-margin: 8px 10px 24px;
 }
+
+/* 寻找目标，区分已定位、并列首选及其他候选 */
+#events {
+  padding: 15px;
+}
+#odds-icons {
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+#odds-icons button {
+  font-size: 13px;
+  gap: 3px;
+  padding: 3px 4px;
+}
+#odds-icons img {
+  width: 32px;
+  height: 32px;
+}
+#odds-icons .event-option[aria-pressed="true"] {
+  background: linear-gradient(100deg, #efd09a2b, #efd09a0d);
+}
+#other-events {
+  width: 100%;
+  margin-top: 7px;
+  font-size: 13px;
+  color: #d3ded9;
+  padding: 5px 8px;
+}
+#target-title {
+  margin: 17px 0 5px;
+}
+#events #odds-result {
+  margin: 0;
+  font-size: 12px;
+  color: var(--paper);
+}
+.model-note,
+.basis {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.model-note {
+  margin-top: 6px;
+}
+.basis {
+  margin-top: 14px;
+  border-top: 1px solid var(--line);
+  padding: 10px 0;
+}
+.basis summary {
+  cursor: pointer;
+  color: var(--gold);
+}
+.basis p {
+  margin-top: 8px;
+}
+#constraint-note {
+  color: #ffba92;
+  font-size: 13px;
+}
+.group-label {
+  margin: 13px 0 6px;
+  color: var(--muted);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+}
+.location {
+  display: grid;
+  grid-template-columns: 26px 1fr 44px 54px;
+  gap: 3px;
+  align-items: center;
+  text-align: left;
+  width: 100%;
+  padding: 5px 6px;
+  border-bottom: 1px solid var(--line);
+  font: 13px/1.55 var(--code);
+  color: #d5e1da;
+}
+.location img {
+  width: 26px;
+  height: 26px;
+}
+.location small {
+  font-size: 12px;
+  letter-spacing: 0;
+}
+.location b {
+  color: var(--turquoise);
+  text-align: right;
+  font:
+    600 13px/1.5 "Microsoft YaHei UI",
+    sans-serif;
+}
+.location .ordinal {
+  font-size: 12px;
+  text-align: center;
+  color: var(--muted);
+}
+.top-rank {
+  background: #ecd19410;
+}
+.top-rank .ordinal,
+.top-rank b,
+#map-target {
+  color: var(--gold);
+}
+.location[aria-pressed="true"] {
+  border-color: var(--metal);
+  background: #ebc7851a;
+}
+.map-cell.alternative {
+  outline-color: #74dfcb;
+  outline-width: 1px;
+}
+.alternative .percent {
+  background: #183b35;
+  color: #aefce9;
+}
+.map-cell.best {
+  box-shadow: 0 0 22px #ffd48e63;
+}
+.map-cell.located:not([aria-pressed="true"]) {
+  box-shadow: 0 0 14px #67dfbd60;
+  border: 2px solid var(--turquoise);
+}
+.map-cell.has-odds[aria-pressed="true"] {
+  outline: 3px double var(--gold);
+  outline-offset: 3px;
+}
+.choices:has(.with-estimate) {
+  grid-template-columns: 1fr;
+}
+.with-estimate {
+  padding-block: 0;
+  font-size: 13px;
+}
+.with-estimate b {
+  margin-left: auto;
+  padding-right: 8px;
+  color: var(--turquoise);
+}
+.legend:has(#map-target:not([hidden])) {
+  gap: 1.25vw;
+}
+@media (max-width: 1020px) {
+  .legend:has(#map-target:not([hidden])) {
+    gap: 8px;
+    font-size: 11px;
+  }
+  .legend span:not(.ring)::before {
+    width: 16px;
+  }
+  .legend span {
+    gap: 4px;
+  }
+}

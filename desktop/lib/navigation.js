@@ -70,6 +70,37 @@ const routes = (() => {
       )
     );
   }
-  return { atlas, key, shortest, slots, chooseWindow };
+  const traders = ["诡意行商", "秘境行商"];
+  function priority(floor) {
+    if (floor === 4) return ["误入奇境", "任一行商", "先行一步", "不期而遇"];
+    return floor === 2 ? ["任一行商", "先行一步", "不期而遇"] : ["任一行商", "不期而遇"];
+  }
+  function rank(data, target) {
+    const names = target === "任一行商" ? traders : [target];
+    const known = [],
+      candidates = [];
+    for (const node of data.nodes) {
+      if (names.includes(node.label)) {
+        known.push(node);
+        continue;
+      }
+      const row = data.forecast.rows[key(node)];
+      if (!row) continue;
+      const probability = names.reduce((sum, name) => sum + (row.probs[name] || 0), 0);
+      if (probability > 0) {
+        const hits = names.reduce((sum, name) => sum + (row.counts[name] || 0), 0);
+        candidates.push({ node, probability, hits, samples: row.samples });
+      }
+    }
+    // 按展示精度处理并列。在并列的节点中优先显示实际路线短的。
+    candidates.sort(
+      (a, b) =>
+        Math.round(b.probability * 1000) - Math.round(a.probability * 1000) ||
+        a.node.distance - b.node.distance,
+    );
+    known.sort((a, b) => a.distance - b.distance);
+    return { known, candidates, limit: names.reduce((sum, name) => sum + data.forecast.limits[name], 0) };
+  }
+  return { atlas, key, shortest, slots, chooseWindow, priority, rank };
 })();
 if (typeof module !== "undefined") module.exports = routes;

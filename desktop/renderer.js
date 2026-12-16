@@ -1,6 +1,6 @@
 "use strict";
 const { id, el } = ui;
-const board = createBoard(desk);
+const board = createBoard();
 const picker = id("image-file"),
   windows = id("windows");
 let mode = "home",

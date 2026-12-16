@@ -106,6 +106,7 @@
             </div>
           </div>
           <div class="legend">
+            <b id="map-target" hidden></b>
             <span class="solid">截图检出</span><span class="dashed">布局通路</span
             ><span class="gold">最短路线</span><span class="ring">未观测</span>
           </div>
@@ -113,15 +114,24 @@
         <aside>
           <div class="tabs">
             <button id="detail-tab" aria-pressed="true">节点情报</button>
-            <button id="odds-tab" aria-pressed="false">事件分布</button>
+            <button id="odds-tab" aria-pressed="false">重点节点</button>
           </div>
           <div id="map-detail" class="info" aria-live="polite"></div>
           <div id="events" class="info" hidden>
-            <div class="section-title">诡秘事件</div>
-            <p class="muted">选择事件，查看各候选格的可行分配占比。再点一次取消。</p>
             <div id="odds-icons"></div>
-            <p id="odds-result" role="status"></p>
-            <p class="muted">每种可行分配等权计算，实际生成概率未知。</p>
+            <select id="other-events" aria-label="按具体事件筛选"></select>
+            <div class="section-title" id="target-title"></div>
+            <div id="odds-result" role="status"></div>
+            <p id="constraint-note" hidden></p>
+            <p class="model-note">同距频次结合本局配额估算，非官方概率。</p>
+            <div id="locations"></div>
+            <details class="basis">
+              <summary>估算依据与限制</summary>
+              <p id="sample-note"></p>
+              <p>只估算可见的未知诡秘。统计步数将同一尽头的入口互连，路线步数仍按实际小径。同距记录为该目标观测次数 / 该距离全部诡秘观测次数。</p>
+              <p>为避免零样本误判，每个可行类型加 1 次，再结合全层候选和数量限制计算。任一行商合计两类商店。各格估计值无需相加为 100%。</p>
+              <p>假设已解锁先行一步和误入奇境。未观测、已走过的格子及版本差异会影响估计。</p>
+            </details>
           </div>
         </aside>
       </div>
@@ -159,6 +169,8 @@
       <p>
         点击节点或右侧尽头，查看从出生点出发的一条最短路线。金线显示所选路线，其中虚线段由布局补全。虚线圈表示画面中未观测到该格。
       </p>
+      <h3>重点节点</h3>
+      <p>选择目标，金色百分比标记最高估计值，青色标记其他候选。点击候选或已定位的节点查看路线，切到节点情报可比较同格事件。</p>
       <h3>地图图鉴</h3>
       <p>
         浏览第 1、2、4 层的 23 张布局。可用方向键在相邻节点间移动，滚轮缩放，拖拽平移，按 Esc 取消选择。

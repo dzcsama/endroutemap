@@ -1,5 +1,5 @@
 /* 第 1、2、4 层的排除. 第 3、5 层暂不处理.
-   查询概率时, 只在还合法的分法里均分, 不是游戏公布的掉率. */
+   桌面预测使用公开步数频次与数量规则，结果是模型估计。 */
 var MYSTERY = [
   "诡意行商", "秘境行商", "安全的角落", "不期而遇", "得偿所愿",
   "失与得", "先行一步", "误入奇境", "狭路相逢", "应急助力", "险路小径"
@@ -119,156 +119,151 @@ function candidates(input) {
   return { ok: true, reason: "", list: list };
 }
 
-function countKey(counts) {
-  return counts.join(",");
-}
-
-/* 先数全部合法分法, 再算每个未知诡秘格分到这个事件的次数. */
-function solveMystery(input) {
-  var blocked = floorState(input.floor);
-  if (blocked) return { ok: false, reason: blocked };
-  if (MYSTERY.indexOf(input.event) < 0) return { ok: false, reason: "只查诡秘事件" };
-  var slots = input.slots || [];
-  var seen = input.seen || {};
-  var names = [];
-  slots.forEach(function (slot) {
-    (slot.list || []).forEach(function (name) {
-      if (names.indexOf(name) < 0) names.push(name);
-    });
+// 以混合进制编码每类已分配数。另用低位掩码记录相邻诡意行商的禁放位置。
+// 每条路径的质量为各格权重乘积，前向累积、反向求和，一次求出全部边缘分布。
+function solveMystery({ floor, seen = {}, slots = [] }) {
+  const reason = floorState(floor);
+  if (reason) return { ok: false, reason };
+  const invalid = { ok: false, reason: "观测与数量规则冲突，请核对截图。" };
+  if (
+    slots.length + mysterySeen(seen) > MYSTERY_MAX[floor] ||
+    MYSTERY.some((name) => (seen[name] || 0) > LIMIT[name][floor])
+  )
+    return invalid;
+  const maskBase = 2 ** slots.length;
+  let stride = maskBase;
+  const types = new Map();
+  for (const name of MYSTERY) {
+    const used = seen[name] || 0;
+    const cap = Math.min(LIMIT[name][floor] - used, slots.filter((s) => s.list.includes(name)).length);
+    const need = Math.max(0, (LEAST[name]?.[floor] || 0) - used);
+    if (need > cap) return invalid;
+    if (!cap) continue;
+    types.set(name, { stride, base: cap + 1, need });
+    stride *= cap + 1;
+  }
+  const choices = slots.map((s, i) => {
+    const blocked = slots.reduce(
+      (mask, other, j) =>
+        j > i && Math.abs(s.c - other.c) + Math.abs(s.r - other.r) === 1 ? mask | (1 << j) : mask,
+      0,
+    );
+    return [...new Set(s.list)]
+      .filter((name) => types.has(name))
+      .map((name) => ({
+        name,
+        ...types.get(name),
+        weight: s.weights?.[name] ?? 1,
+        merchant: name === "诡意行商",
+        blocked,
+      }));
   });
-  Object.keys(LEAST).forEach(function (name) {
-    if (MYSTERY.indexOf(name) < 0) return;
-    var leastNeed = LEAST[name][input.floor] || 0;
-    if (leastNeed > (seen[name] || 0) && names.indexOf(name) < 0) names.push(name);
-  });
-  if (!names.length) return { ok: true, total: 0n, slots: slots };
-  var index = {};
-  var cap = [];
-  var least = [];
-  names.forEach(function (name, at) {
-    index[name] = at;
-    var max = (LIMIT[name] && LIMIT[name][input.floor]) || 0;
-    cap.push(Math.max(0, max - (seen[name] || 0)));
-    var need = (LEAST[name] && LEAST[name][input.floor]) || 0;
-    least.push(Math.max(0, need - (seen[name] || 0)));
-  });
-  var zeros = names.map(function () { return 0; });
-  var forward = [new Map([[countKey(zeros), 1n]])];
-  var guard = 0;
-  for (var i = 0; i < slots.length; i++) {
-    var next = new Map();
-    forward[i].forEach(function (ways, state) {
-      var counts = state.split(",").map(Number);
-      (slots[i].list || []).forEach(function (name) {
-        var at = index[name];
-        if (at == null || counts[at] + 1 > cap[at]) return;
-        counts[at] += 1;
-        var key = countKey(counts);
-        next.set(key, (next.get(key) || 0n) + ways);
-        counts[at] -= 1;
-      });
-    });
-    guard += next.size;
-    if (guard > 250000) return { ok: false, reason: "这一层组合太多" };
+  const count = (state, choice) => Math.floor(state / choice.stride) % choice.base;
+  function advance(state, i, choice) {
+    const used = count(state, choice);
+    const bit = 1 << i;
+    if (used + 1 >= choice.base || (choice.merchant && state & bit)) return -1;
+    if (choice.merchant) {
+      const nextMask = used + 2 === choice.base ? 0 : state % maskBase | choice.blocked;
+      return state - (state % maskBase) + nextMask + choice.stride;
+    }
+    return state - (state & bit) + choice.stride;
+  }
+  const forward = [new Map([[0, 1]])];
+  for (const [i, row] of choices.entries()) {
+    const next = new Map();
+    for (const [state, mass] of forward[i]) {
+      for (const choice of row) {
+        const dest = advance(state, i, choice);
+        if (dest >= 0) next.set(dest, (next.get(dest) || 0) + mass * choice.weight);
+      }
+    }
+    if (!next.size) return invalid;
     forward.push(next);
   }
-  function legal(state) {
-    var counts = state.split(",").map(Number);
-    for (var n = 0; n < least.length; n++) {
-      if (counts[n] < least[n]) return false;
+  const required = [...types.values()].filter((t) => t.need);
+  let tail = new Map();
+  for (const state of forward.at(-1).keys()) {
+    if (required.every((t) => count(state, t) >= t.need)) tail.set(state, 1);
+  }
+  if (!tail.size) return invalid;
+  const results = slots.map(() => ({}));
+  for (let i = slots.length - 1; i >= 0; i--) {
+    const previous = new Map();
+    for (const [state, mass] of forward[i]) {
+      let sum = 0;
+      for (const choice of choices[i]) {
+        const dest = advance(state, i, choice);
+        const weight = (tail.get(dest) || 0) * choice.weight;
+        if (!weight) continue;
+        sum += weight;
+        const row = results[i];
+        row[choice.name] = (row[choice.name] || 0) + mass * weight;
+      }
+      if (sum) previous.set(state, sum);
     }
-    return true;
+    tail = previous;
   }
-  var backward = new Array(slots.length + 1);
-  backward[slots.length] = new Map();
-  forward[slots.length].forEach(function (_ways, state) {
-    backward[slots.length].set(state, legal(state) ? 1n : 0n);
-  });
-  for (var back = slots.length - 1; back >= 0; back--) {
-    var tail = new Map();
-    forward[back].forEach(function (_ways, state) {
-      var counts = state.split(",").map(Number);
-      var sum = 0n;
-      (slots[back].list || []).forEach(function (name) {
-        var at = index[name];
-        if (at == null || counts[at] + 1 > cap[at]) return;
-        counts[at] += 1;
-        sum += backward[back + 1].get(countKey(counts)) || 0n;
-        counts[at] -= 1;
-      });
-      tail.set(state, sum);
+  const total = tail.get(0);
+  if (!total) return invalid;
+  for (const row of results) for (const name of Object.keys(row)) row[name] /= total;
+  return { ok: true, results };
+}
+
+// 先按同层、同统计步数取原始频次。每个合法类别加一，避免把零样本当成禁用规则。
+const frequencies = require("./node-counts.json");
+function forecast(floor, nodes, seen) {
+  const source = frequencies.floors[floor];
+  const slots = [];
+  for (const n of nodes) {
+    if (!n.observed || !n.mystery || !["未知", "类型未认出"].includes(n.label)) continue;
+    const list = n.groups.find((g) => g.name === "诡秘")?.list || [];
+    const counts = {};
+    let samples = 0;
+    for (const [name, row] of Object.entries(source.counts)) {
+      counts[name] = row[n.surveyDistance] || 0;
+      samples += counts[name];
+    }
+    const weights = Object.fromEntries(list.map((name) => [name, (counts[name] || 0) + 1]));
+    slots.push({ key: n.c + "," + n.r, c: n.c, r: n.r, list, counts, samples, weights });
+  }
+  const solved = solveMystery({ floor, slots, seen });
+  const rows = {};
+  if (solved.ok)
+    slots.forEach(({ key, counts, samples }, i) => {
+      rows[key] = { samples, counts, probs: solved.results[i] };
     });
-    backward[back] = tail;
-  }
   return {
-    ok: true,
-    total: backward[0].get(countKey(zeros)) || 0n,
-    slots: slots,
-    index: index,
-    cap: cap,
-    forward: forward,
-    backward: backward
+    rows,
+    reason: solved.reason || "",
+    maps: source.mapSampleCount,
+    events: MYSTERY.filter((name) => LIMIT[name][floor] > 0),
+    limits: Object.fromEntries(MYSTERY.map((name) => [name, LIMIT[name][floor]])),
   };
 }
 
-function hitOn(solved, place, eventName) {
-  var atEvent = solved.index[eventName];
-  var slot = solved.slots[place];
-  if (atEvent == null || !slot || (slot.list || []).indexOf(eventName) < 0) return 0n;
-  var hit = 0n;
-  solved.forward[place].forEach(function (ways, state) {
-    var counts = state.split(",").map(Number);
-    if (counts[atEvent] + 1 > solved.cap[atEvent]) return;
-    counts[atEvent] += 1;
-    hit += ways * (solved.backward[place + 1].get(countKey(counts)) || 0n);
-  });
-  return hit;
-}
-
-/* 某个诡秘事件落在某一格未知诡秘上的比例. 每种不超上限、又满足下限的分法算一次. */
-function mysteryChance(input) {
-  var blocked = floorState(input.floor);
-  if (blocked) return { ok: false, reason: blocked, percent: "" };
-  if (MYSTERY.indexOf(input.event) < 0) return { ok: false, reason: "只查诡秘事件", percent: "" };
-  var slots = input.slots || [];
-  var target = null;
-  slots.forEach(function (slot) {
-    if (slot.key === input.key) target = slot;
-  });
-  if (!target) return { ok: false, reason: "这一格不是未知诡秘", percent: "" };
-  if (!(target.list || []).length) return { ok: true, reason: "", percent: "0%" };
-  var solved = solveMystery(input);
-  if (!solved.ok) return { ok: false, reason: solved.reason, percent: "" };
-  if (!solved.total) return { ok: true, reason: "", percent: "0%" };
-  var place = slots.indexOf(target);
-  return { ok: true, reason: "", percent: formatShare(hitOn(solved, place, input.event), solved.total) };
-}
-
-/* 一次算出这个事件在每个还能刷到它的未知诡秘上的比例. */
+// 兼容旧调用，未提供权重时等权分配。
 function mysterySpread(input) {
-  var solved = solveMystery(input);
-  if (!solved.ok) return { ok: false, reason: solved.reason, marks: {} };
-  var marks = {};
-  if (!solved.total) return { ok: true, reason: "", marks: marks };
-  solved.slots.forEach(function (slot, place) {
-    if ((slot.list || []).indexOf(input.event) < 0) return;
-    var percent = formatShare(hitOn(solved, place, input.event), solved.total);
-    if (percent !== "0%") marks[slot.key] = percent;
+  if (!MYSTERY.includes(input.event)) return { ok: false, reason: "只查诡秘事件", marks: {} };
+  const out = solveMystery(input);
+  if (!out.ok) return { ...out, marks: {} };
+  const marks = {};
+  out.results.forEach((row, i) => {
+    const p = row[input.event];
+    if (p) marks[input.slots[i].key] = Math.floor(p * 1000) / 10 + "%";
   });
-  return { ok: true, reason: "", marks: marks };
+  return { ok: true, reason: "", marks };
 }
-
-function formatShare(hit, total) {
-  if (hit === 0n) return "0%";
-  if (hit === total) return "100%";
-  var scaled = Number(hit * 1000n / total);
-  var whole = Math.floor(scaled / 10);
-  var frac = scaled % 10;
-  if (!frac) return whole + "%";
-  return whole + "." + frac + "%";
+function mysteryChance(input) {
+  if (!input.slots?.some((s) => s.key === input.key))
+    return { ok: false, reason: "这一格不是未知诡秘", percent: "" };
+  const { ok, reason, marks } = mysterySpread(input);
+  return { ok, reason, percent: ok ? marks[input.key] || "0%" : "" };
 }
 
 module.exports = {
+  forecast,
+  solveMystery,
   MYSTERY: MYSTERY,
   PURPLE_FEROCITY: PURPLE_FEROCITY,
   LIMIT: LIMIT,
@@ -276,5 +271,5 @@ module.exports = {
   candidates: candidates,
   mysteryChance: mysteryChance,
   mysterySpread: mysterySpread,
-  floorState: floorState
+  floorState: floorState,
 };

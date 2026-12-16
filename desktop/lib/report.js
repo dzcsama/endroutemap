@@ -269,6 +269,7 @@ function buildReport(scene) {
   var dist = start ? graph.distances(sure.map(function (link) {
     return [link.a, link.b];
   }), start) : {};
+  const survey = graph.surveyDistances(layout, start);
   var seen = {};
   var slots = [];
   for (var r = 0; r < layout.rows; r++) {
@@ -307,6 +308,7 @@ function buildReport(scene) {
         dc: start ? c - start[0] : null,
         dr: start ? r - start[1] : null,
         distance: steps == null ? null : steps,
+        surveyDistance: survey[key],
         appearance: appearance,
         ch: ch,
         observed: !!seenCell,
@@ -329,6 +331,8 @@ function buildReport(scene) {
       dc: slot.dc,
       dr: slot.dr,
       distance: slot.distance,
+      surveyDistance: slot.surveyDistance,
+      mystery: slot.appearance === "unknown-mystery" || (slot.ch === "o" && slot.appearance === "end"),
       label: label,
       observed: slot.observed,
       source: slot.source === "候选" && slot.label ? "规则推断" : slot.source,
@@ -348,6 +352,7 @@ function buildReport(scene) {
     rows: layout.rows,
     links: sure,
     seen: seen,
+    forecast: rules.forecast(scene.floor,nodes,seen),
     nodes: nodes
   };
 }
@@ -389,7 +394,7 @@ function settle(floor, slots, seen) {
     var open = [];
     slots.forEach(function (slot) {
       if (slot.label) return;
-      slot.groups = unknownGroups(floor, slot.distance, seen, slot.appearance, slot.ch);
+      slot.groups = unknownGroups(floor, slot.distance, seen, slot.appearance, slot.ch, slot.surveyDistance);
       slot.list = [];
       slot.groups.forEach(function (group) {
         group.list.forEach(function (name) {
@@ -449,7 +454,7 @@ function floorHead(scene) {
 
 /* 认不出图标时, 凶戾和诡秘分开列. 不合成百分比.
    紫色未知只有作战. 绿色未知没有作战. */
-function unknownGroups(floor, distance, seen, appearance, ch) {
+function unknownGroups(floor, distance, seen, appearance, ch, surveyDistance) {
   var wantPurple = appearance === "purple-ferocity";
   var wantMystery = appearance === "unknown-mystery";
   /* 绿色被看成尽头色, 但这一格不是地图上的尽头: 仍按诡秘, 不放作战. */
@@ -472,7 +477,7 @@ function unknownGroups(floor, distance, seen, appearance, ch) {
   if (wantMystery) {
     var secret = rules.candidates({
       floor: floor,
-      distance: distance,
+      distance: surveyDistance,
       appearance: "unknown-mystery",
       seen: seen
     });
