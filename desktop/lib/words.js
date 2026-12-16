@@ -5,35 +5,52 @@ var path = require("path");
 var child = require("child_process");
 
 var NAMES = [
-  "紧急作战", "险路小径", "险路尽头", "险路恶敌", "诡意行商", "秘境行商",
-  "安全的角落", "不期而遇", "得偿所愿", "失与得", "先行一步", "误入奇境",
-  "狭路相逢", "应急助力", "曲折密道", "羽瞰点", "命运所指", "未知的凶戾",
-  "未知的诡秘", "“居民”据点", "作战"
+  "紧急作战",
+  "险路小径",
+  "险路尽头",
+  "险路恶敌",
+  "诡意行商",
+  "秘境行商",
+  "安全的角落",
+  "不期而遇",
+  "得偿所愿",
+  "失与得",
+  "先行一步",
+  "误入奇境",
+  "狭路相逢",
+  "应急助力",
+  "曲折密道",
+  "羽瞰点",
+  "命运所指",
+  "未知的凶戾",
+  "未知的诡秘",
+  "“居民”据点",
+  "作战",
 ];
 
 var APPEARANCE = {
-  "作战": "purple-ferocity",
-  "紧急作战": "emergency-combat",
-  "险路恶敌": "purple-ferocity",
+  作战: "purple-ferocity",
+  紧急作战: "emergency-combat",
+  险路恶敌: "purple-ferocity",
   "“居民”据点": "purple-ferocity",
-  "未知的凶戾": "purple-ferocity",
-  "险路小径": "danger-path",
-  "险路尽头": "end",
-  "未知的诡秘": "unknown-mystery"
+  未知的凶戾: "purple-ferocity",
+  险路小径: "danger-path",
+  险路尽头: "end",
+  未知的诡秘: "unknown-mystery",
 };
 
 /* 小字常被认错的形近字, 只用于比对, 不直接当结果. */
 var ALIKE = {
-  "耸": "险",
-  "陰": "险",
-  "谘": "险",
-  "諮": "险",
-  "哈": "险",
-  "琶": "急",
-  "河": "知",
-  "夫": "未",
-  "耒": "未",
-  "轻": "径"
+  耸: "险",
+  陰: "险",
+  谘: "险",
+  諮: "险",
+  哈: "险",
+  琶: "急",
+  河: "知",
+  夫: "未",
+  耒: "未",
+  轻: "径",
 };
 
 function appearanceOf(name) {
@@ -46,15 +63,15 @@ var TITLE = [
   [2, "甜美的伤口"],
   [3, "血色空脉"],
   [4, "受害者腐殖"],
-  [5, "卡德霍之颅"]
+  [5, "卡德霍之颅"],
 ];
 
 var TITLE_ALIKE = {
-  "軎": "害",
-  "膚": "肤",
-  "傷": "伤",
-  "脈": "脉",
-  "顱": "颅"
+  軎: "害",
+  膚: "肤",
+  傷: "伤",
+  脈: "脉",
+  顱: "颅",
 };
 
 function foldTitle(text) {
@@ -83,22 +100,6 @@ function pickFloor(raw) {
   });
   if (!best || tie) return 0;
   return best.floor;
-}
-
-/* 区域名在画面上半部. 同一行的字拼起来再对名称. */
-function floorFromWords(words, height) {
-  var top = [];
-  words.forEach(function (word) {
-    if (word.y < height * 0.42) top.push(word);
-  });
-  var found = 0;
-  clusters(top).forEach(function (line) {
-    var floor = pickFloor(line.text);
-    if (!floor) return;
-    if (found && found !== floor) found = -1;
-    else found = floor;
-  });
-  return found > 0 ? found : 0;
 }
 
 function normalize(text) {
@@ -161,31 +162,44 @@ function pickName(raw) {
 
 function clusters(words) {
   var groups = [];
-  words.slice().sort(function (a, b) { return a.y - b.y || a.x - b.x; }).forEach(function (word) {
-    var joined = null;
-    groups.forEach(function (group) {
-      if (joined) return;
-      var cy = 0;
-      group.forEach(function (item) { cy += item.y; });
-      cy /= group.length;
-      if (Math.abs(word.y - cy) > 10) return;
-      var close = group.some(function (item) {
-        var gap = word.x - (item.x + item.w);
-        if (gap < 0) gap = item.x - (word.x + word.w);
-        return gap < 16;
+  words
+    .slice()
+    .sort(function (a, b) {
+      return a.y - b.y || a.x - b.x;
+    })
+    .forEach(function (word) {
+      var joined = null;
+      groups.forEach(function (group) {
+        if (joined) return;
+        var cy = 0;
+        group.forEach(function (item) {
+          cy += item.y;
+        });
+        cy /= group.length;
+        if (Math.abs(word.y - cy) > 10) return;
+        var close = group.some(function (item) {
+          var gap = word.x - (item.x + item.w);
+          if (gap < 0) gap = item.x - (word.x + word.w);
+          return gap < 16;
+        });
+        if (close) joined = group;
       });
-      if (close) joined = group;
+      if (joined) joined.push(word);
+      else groups.push([word]);
     });
-    if (joined) joined.push(word);
-    else groups.push([word]);
-  });
   return groups.map(function (group) {
-    group.sort(function (a, b) { return a.x - b.x; });
+    group.sort(function (a, b) {
+      return a.x - b.x;
+    });
     var right = group[group.length - 1];
     return {
-      text: group.map(function (item) { return item.text; }).join(""),
+      text: group
+        .map(function (item) {
+          return item.text;
+        })
+        .join(""),
       x: (group[0].x + right.x + right.w) / 2,
-      y: group[0].y
+      y: group[0].y,
     };
   });
 }
@@ -201,7 +215,9 @@ function gapOf(cells) {
     });
     if (best < Infinity) gaps.push(best);
   });
-  gaps.sort(function (a, b) { return a - b; });
+  gaps.sort(function (a, b) {
+    return a - b;
+  });
   return gaps.length ? gaps[Math.floor(gaps.length / 2)] : 40;
 }
 
@@ -224,83 +240,164 @@ function writeBmp(file, bgra, width, height) {
   fs.writeFileSync(file, buf);
 }
 
-function scriptFile() {
-  var dest = path.join(os.tmpdir(), "end-route-ocr.ps1");
-  var src = path.join(__dirname, "ocr.ps1");
-  var body = fs.readFileSync(src);
-  if (!fs.existsSync(dest) || fs.statSync(dest).size !== body.length) fs.writeFileSync(dest, body);
-  return dest;
-}
-
-function readFile(imagePath) {
-  var run = child.spawnSync("powershell.exe", [
-    "-NoProfile",
-    "-ExecutionPolicy",
-    "Bypass",
-    "-File",
-    scriptFile(),
-    imagePath
-  ], { encoding: "utf8", timeout: 8000, windowsHide: true });
-  if (run.error || run.status) return [];
-  var words = [];
-  String(run.stdout || "").split(/\r?\n/).forEach(function (line) {
-    if (line.indexOf("WORD|") !== 0) return;
-    var part = line.split("|");
-    if (part.length < 6 || !part[1]) return;
-    words.push({
-      text: part[1],
-      x: parseFloat(part[2]) || 0,
-      y: parseFloat(part[3]) || 0,
-      w: parseFloat(part[4]) || 0,
-      h: parseFloat(part[5]) || 0
-    });
+// 每块只包含一个标签，用固定行号绑定节点。未识别的标签不会错配给相邻格。
+function sheet(patches) {
+  const width = 400,
+    height = 80 * (patches.length + 1);
+  const pixels = Buffer.alloc(width * height * 4, 255);
+  patches.forEach(({ crop }, index) => {
+    const { bw, bh, left, top, w, ink } = crop;
+    const scale = Math.min(350 / bw, 46 / bh);
+    const ox = Math.floor((width - bw * scale) / 2),
+      oy = 80 * (index + 1) + Math.floor((80 - bh * scale) / 2);
+    let peak = 1;
+    for (let y = 0; y < bh; y++)
+      for (let x = 0; x < bw; x++) peak = Math.max(peak, ink[(top + y) * w + left + x]);
+    for (let y = 0; y < bh * scale; y++)
+      for (let x = 0; x < bw * scale; x++) {
+        const p = 4 * ((oy + y) * width + ox + x);
+        const v = ink[(top + Math.floor(y / scale)) * w + left + Math.floor(x / scale)];
+        pixels[p] = pixels[p + 1] = pixels[p + 2] = 255 - Math.round((255 * v) / peak);
+      }
   });
-  return words;
+  return { pixels, width, height };
 }
 
-/* 把读到的词贴回最近的节点. 对不上的词丢掉. 上半部的区域名用来定层数. */
-function apply(bgra, width, height, cells) {
-  if (!cells || cells.length < 6 || width < 500) return 0;
-  var file = path.join(os.tmpdir(), "end-route-frame.bmp");
-  try {
-    writeBmp(file, bgra, width, height);
-    var raw = readFile(file);
-    var titled = floorFromWords(raw, height);
-    var found = clusters(raw);
-    var gap = gapOf(cells);
-    var used = {};
-    cells.forEach(function (cell) {
-      var best = null;
-      var bestDist = Infinity;
-      found.forEach(function (word, index) {
-        if (used[index]) return;
-        var name = pickName(word.text);
-        if (!name) return;
-        var dx = Math.abs(word.x - cell.x);
-        var dy = word.y - cell.y;
-        if (dx > gap * 0.5 || dy < -gap * 0.35 || dy > gap * 0.65) return;
-        var dist = dx + Math.abs(dy);
-        if (dist < bestDist) {
-          bestDist = dist;
-          best = { index: index, name: name };
+function readFile(script, imagePath) {
+  return new Promise((resolve) => {
+    child.execFile(
+      "powershell.exe",
+      ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, imagePath],
+      { encoding: "utf8", timeout: 5000, windowsHide: true },
+      (err, stdout) => {
+        if (err) return resolve([]);
+        const words = [];
+        for (const line of stdout.split(/\r?\n/)) {
+          const [tag, text, x, y, w, h] = line.split("|");
+          if (tag !== "WORD" || !text) continue;
+          const box = [x, y, w, h].map((v) => Number(v?.replace(",", ".")));
+          if (box.every(Number.isFinite)) words.push({ text, x: box[0], y: box[1], w: box[2], h: box[3] });
         }
-      });
-      if (!best) return;
-      used[best.index] = true;
-      cell.text = best.name;
-      cell.appearance = appearanceOf(best.name);
-    });
-    return titled;
-  } catch (err) {
-    return 0;
+        resolve(words);
+      },
+    );
+  });
+}
+
+function readRows(patches, words) {
+  for (const [i, p] of patches.entries()) {
+    const line = words.filter((w) => Math.floor((w.y + w.h / 2) / 80) === i + 1).sort((a, b) => a.x - b.x);
+    const raw = line
+      .map((w) => w.text)
+      .join("")
+      .replace(/\s/g, "");
+    if (p.heading) {
+      p.result = pickFloor(raw);
+      continue;
+    }
+    const name = pickName(raw);
+    if (!name || (name === "作战" && raw !== "作战")) continue;
+    if (name.length > 2 && Math.abs(name.length - raw.length) > 1) continue;
+    setText(p.cell, name, "系统文字");
   }
 }
 
-module.exports = {
-  pickName: pickName,
-  pickFloor: pickFloor,
-  clusters: clusters,
-  appearanceOf: appearanceOf,
-  apply: apply,
-  readFile: readFile
-};
+async function supplement(patches) {
+  if (process.platform !== "win32" || !patches.length) return;
+  let tmp;
+  try {
+    tmp = fs.mkdtempSync(path.join(os.tmpdir(), "end-route-"));
+    const script = path.join(tmp, "ocr.ps1"),
+      image = path.join(tmp, "labels.bmp");
+    fs.writeFileSync(script, fs.readFileSync(path.join(__dirname, "ocr.ps1")));
+    const { pixels, width, height } = sheet(patches);
+    writeBmp(image, pixels, width, height);
+    readRows(patches, await readFile(script, image));
+  } catch {
+    // 缺少语言包时继续使用本地字形和图标。
+  } finally {
+    if (tmp) fs.rm(tmp, { recursive: true, force: true, maxRetries: 2 }, () => {});
+  }
+}
+
+const labels = require("./labels");
+const player = require("./player");
+function setText(cell, text, method) {
+  cell.text = text;
+  cell.readBy = method;
+  cell.appearance = appearanceOf(text);
+  cell.icon = "";
+}
+
+async function apply(scene, frame, previewWidth, previewHeight) {
+  const sx = frame.width / previewWidth,
+    sy = frame.height / previewHeight;
+  const { cells, cols, rows } = scene;
+  const step = scene.gridStep || gapOf(cells);
+  const gap = step * sx;
+  // 局部检测器可能把格心吸到人物或图标的亮边，用各行列的中位偏移复位。
+  function origin(axis, index) {
+    const offsets = cells.map((p) => p[axis] - step * p[index]).sort((a, b) => a - b);
+    return offsets[Math.floor(offsets.length / 2)];
+  }
+  const x0 = origin("x", "c"),
+    y0 = origin("y", "r");
+  const aligned = cells.filter(
+    (p) => Math.hypot(p.x - x0 - step * p.c, p.y - y0 - step * p.r) < step * 0.15,
+  ).length;
+  const regular = scene.gridStep || (aligned >= 6 && aligned >= cells.length * 0.8);
+  const positions = cells.map((cell) => {
+    const x = regular && !scene.gridStep ? x0 + step * cell.c : cell.x;
+    const y = regular && !scene.gridStep ? y0 + step * cell.r : cell.y;
+    return { cell, x: x * sx, y: y * sy };
+  });
+  // 人物可能盖住空环。用拟合网格补查漏格，只有真正读到人物或文字才算观测。
+  const extra = [];
+  if (regular) {
+    for (let r = 0; r < rows; r++)
+      for (let c = 0; c < cols; c++) {
+        if (cells.some((p) => p.c === c && p.r === r)) continue;
+        const x = x0 + c * step,
+          y = y0 + r * step;
+        const cell = { c, r, x, y, appearance: "" };
+        extra.push(cell);
+        positions.push({ cell, x: x * sx, y: y * sy });
+      }
+  }
+  const actor = player.locate(frame, positions, gap);
+  if (actor) actor.cell.player = true;
+  const titles = TITLE.map(([, name]) => name);
+  const heading = labels.heading(frame, titles);
+  const patches = [];
+  const top = { heading: true };
+  if (!heading) {
+    top.crop = labels.region(frame, frame.width * 0.5, 0, frame.height * 0.2, true, 130);
+    if (top.crop) patches.push(top);
+  }
+  for (const { cell, x, y } of positions) {
+    const { text, crop } = labels.recognize(frame, x, y, gap, NAMES);
+    if (text) setText(cell, text, "本地字形");
+    else if (crop && !extra.includes(cell)) patches.push({ cell, crop });
+  }
+  await supplement(patches);
+  scene.cells.push(...extra.filter((c) => c.player || c.text));
+  scene.titleFloor = pickFloor(heading) || top.result || 0;
+  // 底栏弱文字偶尔撑出第四行。只有第一层标题和实际 5×3 占位一致才收回空行。
+  if (
+    scene.titleFloor === 1 &&
+    scene.floor === 2 &&
+    scene.gridStep &&
+    rows === 4 &&
+    cols === 5 &&
+    cells.every((p) => p.r < 3) &&
+    cells.some((p) => p.r === 2)
+  ) {
+    scene.rows = 3;
+    scene.floor = 1;
+  }
+  if (scene.titleFloor && scene.floor !== scene.titleFloor) {
+    scene.map = false;
+    scene.text = "顶部区域名与地图结构不符。";
+  }
+}
+module.exports = { NAMES, TITLE, pickName, pickFloor, clusters, appearanceOf, apply, readRows };

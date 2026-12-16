@@ -75,6 +75,10 @@ function enter(next, name = "") {
   wait("正在识别…", "请保持游戏地图完整可见");
 }
 function showReport(result) {
+  if (mode === "live") {
+    id("source-name").textContent = result?.holdReason || id("source-name").title;
+    id("source-mode").textContent = "实时识别";
+  }
   if (!result?.nodes?.length) {
     wait(
       mode === "live" ? "等待地图画面" : "暂未定位布局",
@@ -86,6 +90,7 @@ function showReport(result) {
 }
 const video = document.createElement("video");
 const canvas = document.createElement("canvas");
+const detailCanvas = document.createElement("canvas");
 const canvasCtx = canvas.getContext("2d", { willReadFrequently: true });
 
 video.muted = true;
@@ -116,6 +121,16 @@ function readFrame(frameHash, source = video) {
     hash === frameHash
       ? { same: true, width: width, height: height }
       : { png: canvas.toDataURL("image/png"), width: width, height: height };
+  // 同一帧保留一份高分辨率画面供标签和人物复核，网格继续走 960 宽的小图。
+  if (!payload.same && scale < 1) {
+    const ratio = Math.min(1, 2560 / w, 1600 / h);
+    detailCanvas.width = Math.round(w * ratio);
+    detailCanvas.height = Math.round(h * ratio);
+    const ctx = detailCanvas.getContext("2d");
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(source, 0, 0, detailCanvas.width, detailCanvas.height);
+    payload.detail = detailCanvas.toDataURL("image/jpeg", 0.96);
+  }
   return { hash, payload };
 }
 
@@ -135,6 +150,7 @@ function home() {
     capture.stop();
     desk.stop().catch(() => notify("停止采集失败，请关闭程序。"));
   }
+  detailCanvas.width = detailCanvas.height = 0;
   enter("home");
   refresh();
 }
@@ -185,7 +201,7 @@ async function inspect(file) {
     bitmap = await createImageBitmap(file);
     if (ticket !== session) return;
     const { payload } = readFrame("", bitmap);
-    const result = await desk.inspectImage(payload.png);
+    const result = await desk.inspectImage(payload.png, payload.detail);
     if (ticket === session) showReport(result);
   } catch {
     if (ticket === session) wait("截图读取失败", "请检查图片是否完整，或重新导入。");

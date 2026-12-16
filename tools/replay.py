@@ -39,12 +39,25 @@ for name in ("recognition_regressions", "android_recognition_regressions"):
 
 if len(cases) != 51:
     raise ValueError("请核对公开样本版本")
+if "--sequence" in sys.argv:
+    folder = root / "android/recognition-native/src/androidTest/assets/fixtures"
+    cases = []
+    for item in load(folder / "three_frame_regressions.json"):
+        for file, sha in zip(item["frames"], item["frame_sha256"]):
+            cases.append((folder/file, templates[item["expected_template"]], sha, item))
+    if len(cases) != 39:
+        raise ValueError("请核对连续帧版本")
 with TemporaryDirectory() as tmp:
     manifest = []
     for index, (path, t, sha, item) in enumerate(cases):
         if hashlib.sha256(path.read_bytes()).hexdigest() != sha:
             raise ValueError(path)
         im = Image.open(path).convert("RGBA")
+        detail = None
+        if item:
+            detail_file = Path(tmp) / f"{index}.bgra"
+            detail_file.write_bytes(im.tobytes("raw", "BGRA"))
+            detail = dict(path=str(detail_file), width=im.width, height=im.height)
         w = min(width, im.width)
         im = im.resize((w, round(im.height*w/im.width)))
         frame = Path(tmp) / str(index)
@@ -55,7 +68,8 @@ with TemporaryDirectory() as tmp:
         xs, ys = axis(t["nodes"], "x"), axis(t["nodes"], "y")
         labels = {k: "未知的诡秘" for k in item.get("expected_unknown_mystery_nodes", [])}
         labels.update(item.get("expected_node_types", {}))
-        manifest.append(dict(path=str(frame), name=path.name, size=im.size, layout=layout,
+        series = item.get("id") if "frames" in item else None
+        manifest.append(dict(path=str(frame), name=path.name, series=series, size=im.size, layout=layout, detail=detail,
                              cells={f"{xs[k]},{ys[k]}": labels.get(k) for k in xs},
                              ends=[f"{xs[k]},{ys[k]}" for k in t["end_node_ids"]]))
     subprocess.run(["node", str(Path(__file__).with_suffix(".js"))],

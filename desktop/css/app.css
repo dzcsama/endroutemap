@@ -1398,3 +1398,35 @@ aside {
     gap: 4px;
   }
 }
+
+#position {
+  color: #96ffeb;
+  background: #0b312d;
+  border-color: #62c3ad80;
+}
+#position:hover {
+  border-color: currentColor;
+}
+#status.held {
+  color: var(--gold);
+}
+.actor-pin {
+  position: absolute;
+  z-index: 2;
+  top: -16%;
+  left: -18%;
+  display: grid;
+  place-items: center;
+  width: clamp(21px, calc(var(--node) * .5), 32px);
+  aspect-ratio: 1;
+  color: #062825;
+  border: 2px solid #092321;
+  border-radius: 50% 50% 12% 50%;
+  background: #89ffe8;
+  box-shadow: 0 0 12px #25e8c877;
+}
+.actor-pin .glyph {
+  width: 74%;
+  height: 74%;
+  fill: currentColor;
+}

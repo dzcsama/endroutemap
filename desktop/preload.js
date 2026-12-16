@@ -5,7 +5,7 @@ contextBridge.exposeInMainWorld("desk", {
   pin: enabled => ipcRenderer.invoke("pin", enabled),
   listWindows: function () { return ipcRenderer.invoke("list-windows"); },
   arm: function (id, name) { return ipcRenderer.sendSync("arm-capture", { id: id, name: name }); },
-  inspectImage: png => ipcRenderer.invoke("inspect-image", png),
+  inspectImage: (png, detail) => ipcRenderer.invoke("inspect-image", png, detail),
   frame: function (payload) { return ipcRenderer.invoke("frame", payload); },
   stop: function () { return ipcRenderer.invoke("stop"); },
   trial: function (input) { return ipcRenderer.invoke("trial", input); },

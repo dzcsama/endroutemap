@@ -1,7 +1,7 @@
 "use strict";
 const { id, el, svg } = ui;
 const names = {
-  start: "人物标记",
+  start: "亮色标记",
   end: "尽头色",
   clearing: "林间空地",
   "purple-ferocity": "紫色凶戾",
@@ -72,12 +72,12 @@ function draw(status) {
   if (!byKey.has(selected)) selected = "";
   if (!cells.length) nodes.append(el("p", "muted", "暂无节点"));
   for (const [key, c] of byKey) {
-    const name = c.text || c.icon || names[c.appearance] || "未分色";
+    const name = (c.player ? "人物 · " : "") + (c.text || c.icon || names[c.appearance] || "未分色") + (c.readBy ? " · " + c.readBy : "");
     const pos = Math.round(c.x) + ", " + Math.round(c.y);
     log.push("(" + key + ") " + name + "　" + pos);
     const group = svg("g", { "data-key": key });
     const label = svg("text", { x: c.x + 10, y: c.y - 9 });
-    label.textContent = key;
+    label.textContent = (c.player ? "◆ " : "") + key;
     group.append(svg("circle", { cx: c.x, cy: c.y, r: 8 }), label);
     centers.append(group);
     const row = el("button", "cell-row");

@@ -71,6 +71,7 @@
         <button id="stop" data-icon="back"><span>返回</span></button>
         <div id="source-mode"></div>
         <span id="source-name"></span>
+        <button id="position" data-icon="actor" hidden><span id="position-label"></span></button>
         <div id="atlas-tools" hidden>
           <select id="floor" aria-label="楼层"></select>
           <select id="layout" aria-label="布局"></select>
@@ -162,7 +163,8 @@
         <small>FIELD GUIDE</small><button class="square close" data-icon="close" aria-label="关闭"></button>
       </div>
       <h3>实时识别</h3>
-      <p>选择游戏窗口，保持完整地图可见。暂停可定格当前路线，返回会结束采集。</p>
+      <p>选择游戏窗口，露出顶部区域名和完整地图。进入作战或菜单后会保留已锁定的地图。换层或开新局时，点「停止采集」后重新开始。暂停只定格画面。</p>
+      <p>青色人形标记表示人物所在格，点「当前位置」可定位。暂离地图时显示上次位置。未能确认人物时不标记，路线仍从出生点计算。</p>
       <h3>截图识别</h3>
       <p>支持 PNG、JPEG 和 WebP。按 Ctrl + O 选择图片，也可拖入或粘贴截图。实时识别期间请先停止采集。</p>
       <h3>查阅路线</h3>

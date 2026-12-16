@@ -15,6 +15,16 @@ let sourceName = "";
 let lastHash = "";
 let lastShot = null;
 
+const tracking = require("./lib/map-session").createMapSession();
+let revision = 0;
+
+function resetTracking() {
+  revision++;
+  tracking.reset();
+  lastHash = "";
+  lastShot = null;
+}
+
 function createWindow() {
   win = new BrowserWindow({
     width: 1280,
@@ -34,7 +44,7 @@ function createWindow() {
   win.loadFile(path.join(__dirname, "index.html"));
   win.on("closed", function () {
     running = false;
-    lastShot = null;
+    resetTracking();
     sendDebug({reset:true,text:"主窗口已关闭。"});
   });
 }
@@ -107,83 +117,42 @@ function installCapture() {
   });
 }
 
-function note(text) {
-  var status = { map: false, text: "来源: " + (sourceName || "未选择") + ". " + text };
-  send(status);
-  sendDebug(status);
-}
-
-function acceptFrame(payload) {
-  if (!running) return 1000;
-  if (!payload || payload.same) {
-    return 1000;
-  }
-  const result = analyzeImage(payload.png);
-  if (result) send(result);
-  return result?.wait || 1000;
-}
-
-function analyzeImage(dataUrl) {
-  var image = nativeImage.createFromDataURL(dataUrl);
+async function analyzeImage(dataUrl, detail, ticket, live = false) {
+  const image = nativeImage.createFromDataURL(dataUrl);
   if (!image || image.isEmpty()) {
     lastHash = "";
     lastShot = null;
-    const missed = {map:false,text:"没有采到画面，请检查窗口是否最小化。",wait:2000};
-    sendDebug(missed);
+    const missed = tracking.hold("没有采到画面，请检查窗口是否最小化。");
+    sendDebug({text: missed.holdReason || missed.text});
     return missed;
   }
-  var png = image.toPNG();
-  var hash = crypto.createHash("sha1").update(png).digest("hex");
-  var size = image.getSize();
-  if (hash === lastHash) {
-    return null;
-  }
-  var bgra = image.toBitmap();
-  var scene = see.readScene(bgra, size.width, size.height);
-  if (scene.map) {
-    var titled = words.apply(bgra, size.width, size.height, scene.cells);
-    /* 顶部区域名定层数. 读不到时仍用原来的罗马数字. */
-    if (titled && scene.gridStep && titled !== scene.floor) {
-      scene.map = false;
-      scene.text = "楼层标题与网格不符，请检查地图是否完整。";
-    } else if (titled) {
-      scene.floor = titled;
-      scene.floorMark = titled;
+  const hash = crypto.createHash("sha1").update(dataUrl).digest("hex");
+  if (hash === lastHash) return null;
+  const size = image.getSize();
+  const bgra = image.toBitmap();
+  const scene = see.readScene(bgra, size.width, size.height);
+  if (scene.map && scene.cells?.length && [1,2,4].includes(scene.floor)) {
+    let frame = { ...size, pixels: bgra };
+    if (detail) {
+      const original = nativeImage.createFromDataURL(detail);
+      const {width, height} = original.getSize();
+      if (width >= size.width && height >= size.height &&
+          Math.abs(width * size.height / (height * size.width) - 1) < .01) {
+        frame = {width, height, pixels: original.toBitmap()};
+      }
     }
+    await words.apply(scene, frame, size.width, size.height);
+    if (ticket !== revision) return null;
   }
-  if (!scene.map) {
-    var missed = scene.text || "请保持黑流树海地图完整可见。";
-
-    lastShot = {
-      text: missed,
-      source: sourceName,
-      shot: "data:image/png;base64," + png.toString("base64"),
-      shotWidth: size.width,
-      shotHeight: size.height,
-      scene: scene
-    };
-    lastHash = hash;
-    sendDebug(lastShot);
-    return {map:false,text:missed,nodes:[],wait:2000};
-  }
-  // 每帧独立确认布局，遮挡、换层或新开一局时不复用上一次的路径。
-  const result = report.buildReport(scene);
+  const result = live ? tracking.observe(scene) : report.buildReport(scene);
   lastHash = hash;
   lastShot = {
-    text: result.text,
+    text: result.holdReason || result.text,
     source: sourceName,
-    shot: "data:image/png;base64," + png.toString("base64"),
+    shot: dataUrl,
     shotWidth: size.width,
     shotHeight: size.height,
-    scene: {
-      map: scene.map,
-      text: scene.text,
-      floor: scene.floor,
-      cols: scene.cols,
-      rows: scene.rows,
-      cells: scene.cells,
-      links: scene.links
-    }
+    scene
   };
   sendDebug(lastShot);
   return result;
@@ -214,35 +183,41 @@ ipcMain.handle("list-windows", async function () {
 ipcMain.on("arm-capture", function (event, payload) {
   sourceId = payload && payload.id ? payload.id : "";
   sourceName = payload && payload.name ? payload.name : "";
-  lastHash = "";
-  lastShot = null;
+  resetTracking();
   running = true;
   sendDebug({reset:true,text:"正在识别地图…"});
   event.returnValue = true;
 });
 
-ipcMain.handle("inspect-image", function (_event, png) {
+ipcMain.handle("inspect-image", function (_event, png, detail) {
   if (running) return;
   sendDebug({reset:true,text:"正在识别截图…"});
   sourceName = "本地截图";
   sourceId = "";
-  lastHash = "";
-  lastShot = null;
-  return analyzeImage(png);
+  resetTracking();
+  return analyzeImage(png, detail, revision);
 });
 
-ipcMain.handle("frame", function (_event, payload) {
+ipcMain.handle("frame", async function (_event, payload) {
+  if (!running || !payload || payload.same) return 1000;
+  const ticket = revision;
   try {
-    return acceptFrame(payload);
+    const result = await analyzeImage(payload.png, payload.detail, ticket, true);
+    if (ticket === revision && result) send(result);
+    return result?.wait || 1000;
   } catch (err) {
-    note("截图失败. " + err.message);
+    if (ticket !== revision) return 1000;
+    lastHash = "";
+    const text = "截图失败，" + err.message;
+    send(tracking.hold(text));
+    sendDebug({text});
     return 2000;
   }
 });
 
 ipcMain.handle("stop", function () {
   running = false;
-  lastShot = null;
+  resetTracking();
   sendDebug({reset:true,text:"采集已停止。"});
   return true;
 });

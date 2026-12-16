@@ -172,7 +172,7 @@ function pickLayout(floor, cells, links) {
 // 全幅网格的坐标已固定。漏一格不能成为另一张较小地图的加分项。
 function resolveGrid(scene) {
   const floor = loadLayouts().floors.find(item => item.floor === scene.floor);
-  const matches = [];
+  let matches = [];
   for (const layout of floor.layouts) {
     if (layout.cols !== scene.cols || layout.rows !== scene.rows) continue;
     const placed = {};
@@ -186,6 +186,17 @@ function resolveGrid(scene) {
       placed[cell.c + "," + cell.r] = cell;
     }
     if (!conflict) matches.push({layout, placed});
+  }
+  // 部分布局有相同的尽头。若文字与起点或固定作战冲突两次以上，优先零冲突布局。
+  if (matches.length > 1) {
+    for (const item of matches) {
+      item.conflicts = scene.cells.filter(cell => {
+        if (!cell.text) return false;
+        const ch = cellChar(item.layout,cell.c,cell.r);
+        return ch === "S" || (ch === "P" && !["作战","未知的凶戾"].includes(cell.text));
+      }).length;
+    }
+    if (matches.some(item => !item.conflicts)) matches = matches.filter(item => item.conflicts < 2);
   }
   let match = matches[0];
   if (!match) return null;
@@ -230,7 +241,7 @@ function revealedName(appearance) {
 
 var ROMAN = { 1: "I", 2: "II", 3: "III", 4: "IV", 5: "V" };
 
-function buildReport(scene) {
+function buildReport(scene, previous = null) {
   if (!scene.map) return { map: false, text: scene.text, wait: 2000, nodes: [] };
   if (scene.floor === 3 || scene.floor === 5) {
     return { map: true, text: "第" + scene.floor + "层暂不处理.", wait: 2000, nodes: [] };
@@ -254,6 +265,8 @@ function buildReport(scene) {
     };
   }
   var layout = picked.layout;
+  const prior = new Map(previous?.layoutId === layout.id
+    ? previous.nodes.map(n => [n.c + "," + n.r, n]) : []);
   var start = findStart(layout);
   const translated = new Map(Object.entries(picked.placed).map(([key, cell]) =>
     [cell.c + "," + cell.r, key.split(",").map(Number)]));
@@ -296,11 +309,30 @@ function buildReport(scene) {
       if (!name && revealed) name = revealed;
       /* 未观测与看见空环不同，不根据缺失信息排除事件。 */
       if (!name && ch === "o" && appearance === "clearing") name = "林间空地";
-      if (name && name !== "起点" && name !== "林间空地" && name !== "人物") seen[name] = (seen[name] || 0) + 1;
-      const source = confirmedName(ch) ? "布局" : !seenCell ? "未观测" :
+      var key = c + "," + r;
+      const player = !!seenCell?.player;
+      if (player && !name && !textName) name = "人物";
+      let source = confirmedName(ch) ? "布局" : !seenCell ? "未观测" :
         textName && name ? "文字" : name && seenCell.icon ? "图标" :
         name ? "外观" : "候选";
-      var key = c + "," + r;
+      // 只记住直接读到的事件。走过后显示空地，但仍占用本局名额。
+      const old = prior.get(key);
+      let history = "";
+      if (ch === "o" && old?.memory && source !== "文字" && (!category || old.readBy || old.history)) {
+        if (name === "林间空地" || name === "人物" || old.history) {
+          history = old.memory;
+          if (old.history && !player) {
+            name = "林间空地";
+            source = "上次识别";
+          }
+        } else if (old.readBy || source !== "图标") {
+          name = old.memory;
+          source = "上次识别";
+        }
+      }
+      const memory = history || (["文字","图标","上次识别"].includes(source) ? name : "");
+      const counted = history || name;
+      if (counted && !["起点","林间空地","人物"].includes(counted)) seen[counted] = (seen[counted] || 0) + 1;
       var steps = dist[key];
       slots.push({
         c: c,
@@ -312,6 +344,8 @@ function buildReport(scene) {
         appearance: appearance,
         ch: ch,
         observed: !!seenCell,
+        readBy: source === "上次识别" ? old.readBy : seenCell?.readBy,
+        player, memory, history,
         source: source,
         label: name,
         groups: [],
@@ -320,7 +354,7 @@ function buildReport(scene) {
     }
   }
   /* 人物离开出生点后, 脚下那一格不是作战图标. */
-  if (!scene.gridStep) markPlayer(slots, seen);
+  if (!scene.gridStep && !slots.some(n => n.player) && scene.titleFloor == null) markPlayer(slots, seen);
   settle(scene.floor, slots, seen);
   var nodes = slots.map(function (slot) {
     var label = slot.label;
@@ -335,6 +369,10 @@ function buildReport(scene) {
       mystery: slot.appearance === "unknown-mystery" || (slot.ch === "o" && slot.appearance === "end"),
       label: label,
       observed: slot.observed,
+      readBy: slot.readBy,
+      player: slot.player,
+      memory: slot.memory,
+      history: slot.history,
       source: slot.source === "候选" && slot.label ? "规则推断" : slot.source,
       groups: slot.label ? [] : slot.groups,
       candidates: slot.label ? [] : slot.list

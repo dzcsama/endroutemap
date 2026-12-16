@@ -85,7 +85,13 @@ function createBoard() {
       badge.append(nodeImage(n));
       const title = el("div");
       title.append(
-        el("small", "", n.source + (n.observed === false && n.source !== "未观测" ? " · 截图未读到" : "")),
+        el(
+          "small",
+          "",
+          (n.player ? "人物所在格 · " : "") +
+            (n.source === "文字" ? n.readBy || n.source : n.source) +
+            (n.observed === false && n.source !== "未观测" ? " · 截图未读到" : ""),
+        ),
         el("h2", "", noun(n)),
       );
       header.append(
@@ -103,6 +109,8 @@ function createBoard() {
         stats.append(item);
       }
       info.append(header, stats);
+      if (n.history)
+        info.append(el("p", "muted", "此处曾识别为「" + n.history + "」，已计入本层事件数量。"));
       const inferred = path.filter((i) => !data.links[i].observed).length;
       if (!data.atlas && inferred)
         info.append(el("p", "muted", "这条路线有 " + inferred + " 段小径由布局补全。"));
@@ -362,11 +370,34 @@ function createBoard() {
     id("odds-tab").disabled = true;
     id("floor-title").textContent = "路线图";
     id("status").textContent = "";
+    id("status").title = "";
+    id("status").classList.remove("held");
+    id("position").hidden = true;
     map.hidden = true;
     id("empty").hidden = false;
     document.querySelector(".plot").classList.add("idle");
   }
+  id("position").onclick = () => {
+    const actor = data?.nodes.find((n) => n.player);
+    if (!actor) return;
+    tab(false);
+    select(key(actor), true);
+    info.scrollTop = 0;
+  };
   function render(result) {
+    const actor = result.nodes.find((n) => n.player);
+    id("position").hidden = !actor;
+    if (actor)
+      id("position-label").textContent =
+        (result.held ? "上次位置" : "当前位置") + " (" + actor.dc + ", " + actor.dr + ")";
+    const count = result.nodes.filter((n) => n.observed).length + " / " + result.nodes.length;
+    id("status").textContent = result.atlas
+      ? "布局参考"
+      : result.held
+        ? "保留上次地图"
+        : (result.locked ? "已锁定 · " : "已观测 ") + count;
+    id("status").title = result.holdReason || result.text || "";
+    id("status").classList.toggle("held", !!result.held);
     const sig = JSON.stringify([result.layoutId, result.atlas, result.nodes, result.links, result.seen]);
     if (signature === sig) return;
     signature = sig;
@@ -389,9 +420,6 @@ function createBoard() {
     plot.classList.remove("idle");
     plot.classList.toggle("atlas", !!data.atlas);
     id("floor-title").textContent = "第" + data.floor + "层　" + data.layoutId;
-    id("status").textContent = data.atlas
-      ? "布局参考"
-      : "已观测 " + nodes.filter((n) => n.observed).length + " / " + nodes.length;
     const layer = svg("svg", {
       viewBox: "0 0 " + cols * 100 + " " + rows * 100,
       class: "map-links",
@@ -426,6 +454,14 @@ function createBoard() {
       cell.style.top = ((n.r + 0.5) / rows) * 100 + "%";
       const label = noun(n);
       cell.title = label + " · " + step(n) + " · " + n.source + " (" + n.dc + ", " + n.dr + ")";
+      if (n.readBy) cell.title += " · " + n.readBy;
+      if (n.history) cell.title += " · 曾为" + n.history;
+      if (n.player) {
+        cell.title = "人物所在格 · " + cell.title;
+        const marker = el("span", "actor-pin");
+        marker.append(icon("actor"));
+        cell.append(marker);
+      }
       cell.dataset.baseTitle = cell.title;
       cell.setAttribute("aria-label", cell.title);
       const face = el("span", "face");
