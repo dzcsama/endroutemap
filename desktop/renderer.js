@@ -82,7 +82,7 @@ function showReport(result) {
   if (!result?.nodes?.length) {
     wait(
       mode === "live" ? "等待地图画面" : "暂未定位布局",
-      result?.text || "请使用完整的第 1、2、4 层地图截图。",
+      result?.text || "请使用完整的第 1 至 4 层地图截图。",
     );
     return;
   }

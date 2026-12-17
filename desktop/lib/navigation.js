@@ -2,7 +2,7 @@
 const routes = (() => {
   const key = (p) => p.c + "," + p.r;
   function atlas(data, distances) {
-    const names = { S: "起点", E: "险路尽头", B: "诡意行商", P: "作战", o: "类型未定" };
+    const names = { S: "起点", X: "险路恶敌", E: "险路尽头", B: "诡意行商", P: "作战", o: "类型未定" };
     return data.floors.flatMap(({ floor, layouts }) =>
       layouts.map((layout) => {
         const nodes = [];
@@ -72,7 +72,7 @@ const routes = (() => {
   }
   const traders = ["诡意行商", "秘境行商"];
   function priority(floor) {
-    if (floor === 4) return ["误入奇境", "任一行商", "先行一步", "不期而遇"];
+    if (floor === 3 || floor === 4) return ["误入奇境", "任一行商", "先行一步", "不期而遇"];
     return floor === 2 ? ["任一行商", "先行一步", "不期而遇"] : ["任一行商", "不期而遇"];
   }
   function rank(data, target) {

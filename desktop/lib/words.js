@@ -329,6 +329,31 @@ function setText(cell, text, method) {
   cell.icon = "";
 }
 
+// 在原图上寻找小空环。中心亮点、黑色内圈和外侧光晕必须同时存在。
+function hasRing({ pixels, width, height }, x, y, gap) {
+  if (gap < 55 || x < gap * 0.2 || y < gap * 0.2 || x >= width - gap * 0.2 || y >= height - gap * 0.2)
+    return false;
+  const value = (i, j) => pixels[4 * (Math.round(j) * width + Math.round(i)) + 1];
+  const reach = Math.ceil(gap * 0.055);
+  for (let j = Math.round(y) - reach; j <= y + reach; j++)
+    for (let i = Math.round(x) - reach; i <= x + reach; i++) {
+      const center = value(i, j);
+      if (center < 62) continue;
+      let votes = 0;
+      for (let n = 0; n < 16; n++) {
+        const angle = (n * Math.PI) / 8,
+          dx = Math.cos(angle) * gap,
+          dy = Math.sin(angle) * gap;
+        const sample = (r) => value(i + dx * r, j + dy * r);
+        const dark = Math.min(sample(0.042), sample(0.052), sample(0.061));
+        const glow = Math.max(sample(0.066), sample(0.075), sample(0.084));
+        if (dark < 55 && center - dark > 30 && glow - dark > 32) votes++;
+      }
+      if (votes >= 9) return true;
+    }
+  return false;
+}
+
 async function apply(scene, frame, previewWidth, previewHeight) {
   const sx = frame.width / previewWidth,
     sy = frame.height / previewHeight;
@@ -351,7 +376,7 @@ async function apply(scene, frame, previewWidth, previewHeight) {
     const y = regular && !scene.gridStep ? y0 + step * cell.r : cell.y;
     return { cell, x: x * sx, y: y * sy };
   });
-  // 人物可能盖住空环。用拟合网格补查漏格，只有真正读到人物或文字才算观测。
+  // 人物可能盖住空环。用拟合网格补查漏格，还需人物、文字或空环证据才算观测。
   const extra = [];
   if (regular) {
     for (let r = 0; r < rows; r++)
@@ -375,12 +400,24 @@ async function apply(scene, frame, previewWidth, previewHeight) {
     if (top.crop) patches.push(top);
   }
   for (const { cell, x, y } of positions) {
-    const { text, crop } = labels.recognize(frame, x, y, gap, NAMES);
+    let { text, crop } = labels.recognize(frame, x, y, gap, NAMES);
+    if (scene.floor === 3 && !text && cell.appearance !== "clearing") {
+      // 亮边和恶敌特效可能与字行粘连。下移裁切起点，第二轮只接受恶敌全名。
+      text = labels.recognize(frame, x, y + gap * 0.038, gap, NAMES).text;
+      if (!text && labels.recognize(frame, x, y + gap * 0.205, gap, NAMES).text === "险路恶敌")
+        text = "险路恶敌";
+    }
     if (text) setText(cell, text, "本地字形");
     else if (crop && !extra.includes(cell)) patches.push({ cell, crop });
   }
   await supplement(patches);
-  scene.cells.push(...extra.filter((c) => c.player || c.text));
+  for (const c of extra) {
+    if (c.text || c.player) scene.cells.push(c);
+    else if (scene.floor === 3 && hasRing(frame, c.x * sx, c.y * sy, gap)) {
+      c.appearance = "clearing";
+      scene.cells.push(c);
+    }
+  }
   scene.titleFloor = pickFloor(heading) || top.result || 0;
   // 底栏弱文字偶尔撑出第四行。只有第一层标题和实际 5×3 占位一致才收回空行。
   if (

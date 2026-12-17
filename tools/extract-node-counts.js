@@ -1,8 +1,8 @@
-// 从路标档案馆导出的频次表提取支持楼层。只保留诡秘类的原始计数。
+// 从路标档案馆导出的频次表提取支持楼层。第三层额外保留凶戾类计数。
 const fs = require("node:fs");
 const crypto = require("node:crypto");
 const assert = require("node:assert/strict");
-const { MYSTERY } = require("../desktop/lib/rules");
+const { MYSTERY, PURPLE_FEROCITY } = require("../desktop/lib/rules");
 const raw = fs.readFileSync(process.argv[2]);
 const data = JSON.parse(raw);
 assert.equal(data.topicId, "rogue_6");
@@ -13,10 +13,10 @@ const result = {
   updatedAt: data.updatedAt,
   floors: {},
 };
-for (const floor of [1, 2, 4]) {
+for (const floor of [1, 2, 3, 4]) {
   const { mapSampleCount, rows } = data.floors.find((f) => f.id === String(floor));
   const counts = {};
-  for (const name of MYSTERY) {
+  for (const name of floor === 3 ? MYSTERY.concat(PURPLE_FEROCITY) : MYSTERY) {
     const row = rows.find((r) => r.name === name);
     assert.equal(
       Object.values(row.counts).reduce((a, b) => a + b, 0),

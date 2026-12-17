@@ -10,6 +10,7 @@ from PIL import Image
 root = Path(sys.argv[1])
 width = int(sys.argv[2]) if len(sys.argv) > 2 else 960
 mapping = {1: [2, 1, 3], 2: [3, 2, 1, 9, 6, 8, 10, 7, 5, 4],
+           3: [9, 8, 6, 5, 2, 4, 10, 1, 7, 3],
            4: [7, 3, 8, 9, 10, 1, 2, 5, 4, 6]}
 templates = {}
 cases = []

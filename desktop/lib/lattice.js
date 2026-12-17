@@ -124,8 +124,7 @@ function fit({ rings, labels }, w, h) {
         }
         // 高密度网格中，两条文字基线相差不足半票时优先采用紧凑布局。
         const rank = score + (offset === 0.21 && gap < w * 0.1 ? 0.5 : 0);
-        if (score >= 5.7 && (!best || rank > best.rank))
-          best = { x: seed.x, y: seed.y, gap, rank, offset };
+        if (score >= 5.7 && (!best || rank > best.rank)) best = { x: seed.x, y: seed.y, gap, rank, offset };
       }
     }
   }
@@ -241,16 +240,26 @@ function detect(buf, w, h) {
   const kept = cells.filter((p) => p.c >= min && p.c <= max);
   const top = Math.min(...kept.map((p) => p.r)),
     bottom = Math.max(...kept.map((p) => p.r));
-  const cols = max - min + 1,
-    rows = bottom - top + 1;
+  let cols = max - min + 1;
+  const rows = bottom - top + 1;
+  // 第三层边列可能全是暗环。只补居中网格缺失的坐标轴，复核标题和布局后才使用。
+  let shift = 0;
+  if (cols === 6 && rows === 5) {
+    const middle = (Math.min(...kept.map((p) => p.x)) + Math.max(...kept.map((p) => p.x))) / 2;
+    const offset = (middle - w / 2) / f.gap;
+    if (Math.abs(Math.abs(offset) - 0.5) < 0.14) {
+      cols = 7;
+      shift = offset > 0 ? 1 : 0;
+    }
+  }
   const floor = sizes.get(cols + "x" + rows);
   if (!floor || kept.length < cols * rows * 0.48)
     return { map: false, text: "网格不完整，请展开地图并收起遮挡。", cells: [], links: [] };
   for (const cell of kept) {
-    cell.c -= min;
+    cell.c -= min - shift;
     cell.r -= top;
     if (cell.appearance === "label") cell.appearance = "";
-    if ([1, 2, 4].includes(floor) && !["clearing", "end"].includes(cell.appearance)) {
+    if ([1, 2, 3, 4].includes(floor) && !["clearing", "end"].includes(cell.appearance)) {
       const hit = icons.atCenter(buf, w, h, cell, f.gap);
       if (hit && hit.appearance !== "end") Object.assign(cell, hit);
     }
@@ -264,6 +273,7 @@ function detect(buf, w, h) {
     cells: observed,
     links: corridors(buf, w, observed, f.gap),
     gridStep: f.gap,
+    padded: max - min + 1 < cols,
     text: "",
   };
 }

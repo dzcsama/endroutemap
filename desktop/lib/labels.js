@@ -125,8 +125,13 @@ function recognize(frame, x, y, step, names, heading = false) {
 }
 function heading(frame, names) {
   const { width: w, height: h } = frame;
-  for (const ratio of [0.5, 0.545]) {
-    const result = recognize(frame, w * ratio, 0, h * 0.2, names, true);
+  // 带窗口边框的截图会把楼层名往下挤，额外查找标题栏下方的区域。
+  for (const [ratio, top] of [
+    [0.5, 0],
+    [0.545, 0],
+    [0.525, 0.04],
+  ]) {
+    const result = recognize(frame, w * ratio, h * top, h * 0.2, names, true);
     if (result.text) return result.text;
   }
   return "";

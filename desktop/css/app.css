@@ -1430,3 +1430,36 @@ aside {
   height: 74%;
   fill: currentColor;
 }
+
+.map-cell.boss {
+  border-color: #d3a6fc;
+  box-shadow: 0 0 15px #b481f94f;
+}
+.boss .caption {
+  color: #e0c3ff;
+}
+.guess-toggle {
+  width: 100%;
+  margin-bottom: 14px;
+  justify-content: space-between;
+  border: 1px solid var(--line);
+  background: #102321;
+}
+.guess-toggle[aria-pressed="true"] {
+  border-color: #6ec8b480;
+  color: var(--turquoise);
+}
+.guess-toggle span {
+  font-size: 12px;
+}
+.guess .caption:not(.guess-text) {
+  display: none;
+}
+.guess .guess-text {
+  color: #8ef5df;
+  background: #062925;
+}
+.guess .guess-tag {
+  background: #8ef5df;
+  border: 1px solid #12342c;
+}

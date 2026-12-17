@@ -1,4 +1,4 @@
-/* 把截图场景对上第 1、2、4 层布局, 再排除未知格. */
+/* 把截图场景对上第 1 至 4 层布局, 再排除未知格. */
 var fs = require("fs");
 var path = require("path");
 var rules = require("./rules");
@@ -15,6 +15,8 @@ function layoutsFile() {
 function loadLayouts() {
   if (cached) return cached;
   cached = JSON.parse(fs.readFileSync(layoutsFile(), "utf8"));
+  cached.floors.push(require("./floor3.json"));
+  cached.floors.sort((a,b) => a.floor - b.floor);
   return cached;
 }
 
@@ -172,6 +174,8 @@ function pickLayout(floor, cells, links) {
 // 全幅网格的坐标已固定。漏一格不能成为另一张较小地图的加分项。
 function resolveGrid(scene) {
   const floor = loadLayouts().floors.find(item => item.floor === scene.floor);
+  const third = scene.floor === 3;
+  if (third && (scene.titleFloor || scene.padded) && scene.titleFloor !== 3) return null;
   let matches = [];
   for (const layout of floor.layouts) {
     if (layout.cols !== scene.cols || layout.rows !== scene.rows) continue;
@@ -179,6 +183,13 @@ function resolveGrid(scene) {
     let conflict = false;
     for (const cell of scene.cells) {
       const ch = cellChar(layout, cell.c, cell.r);
+      // 险路恶敌是固定锚点。人物可能已经移动，不拿它替代出生点。
+      if (third && ((cell.text === "险路恶敌" && ch !== "X") ||
+          (ch === "X" && cell.text && cell.text !== "险路恶敌") ||
+          (ch === "S" && cell.text))) {
+        conflict = true;
+        break;
+      }
       if (ch === "." || (seenEnd(cell) && ch !== "E") || (seenCombat(cell) && ch === "E")) {
         conflict = true;
         break;
@@ -209,7 +220,17 @@ function resolveGrid(scene) {
     if (matches[0].votes - matches[1].votes < 2) return null;
     match = matches[0];
   }
-  if (Object.keys(match.placed).length < chartCount(match.layout)*.75) return null;
+  const coverage = Object.keys(match.placed).length / chartCount(match.layout);
+  if (third) {
+    const boss = scene.cells.some(c => c.text === "险路恶敌");
+    const confirmed = scene.cells.filter(c => c.text).length;
+    const paths = layoutLinkSet(match.layout);
+    const links = (scene.links || []).filter(l => l.sure && paths[linkKey(l.a,l.b)]).length;
+    const anchored = boss && confirmed >= 5;
+    const titled = scene.titleFloor === 3 && confirmed >= 8 && coverage >= .70;
+    const fullMap = coverage >= .90 && links >= 6;
+    if (coverage < .60 || !(anchored || titled || fullMap)) return null;
+  } else if (coverage < .75) return null;
   return match;
 }
 
@@ -227,6 +248,7 @@ function confirmedName(ch) {
   if (ch === "S") return "起点";
   /* 只有地图上的尽头格才定成尽头. 绿色未知不是尽头, 也不能当作战. */
   if (ch === "E") return "险路尽头";
+  if (ch === "X") return "险路恶敌";
   if (ch === "P") return "作战";
   if (ch === "B") return "诡意行商";
   return "";
@@ -243,18 +265,19 @@ var ROMAN = { 1: "I", 2: "II", 3: "III", 4: "IV", 5: "V" };
 
 function buildReport(scene, previous = null) {
   if (!scene.map) return { map: false, text: scene.text, wait: 2000, nodes: [] };
-  if (scene.floor === 3 || scene.floor === 5) {
+  if (scene.floor === 5) {
     return { map: true, text: "第" + scene.floor + "层暂不处理.", wait: 2000, nodes: [] };
   }
-  if (scene.floor !== 1 && scene.floor !== 2 && scene.floor !== 4) {
+  if (scene.floor !== 1 && scene.floor !== 2 && scene.floor !== 3 && scene.floor !== 4) {
     var shape = (scene.cols || 0) + "x" + (scene.rows || 0);
-    return { map: true, text: "网格 " + shape + " 对不上第1、2、4层.", wait: 2000, nodes: [] };
+    return { map: true, text: "网格 " + shape + " 对不上第1至4层.", wait: 2000, nodes: [] };
   }
-  const picked = scene.gridStep ? resolveGrid(scene) : pickLayout(scene.floor,scene.cells,scene.links);
+  const picked = scene.gridStep ? resolveGrid(scene) :
+    scene.floor === 3 ? null : pickLayout(scene.floor,scene.cells,scene.links);
   if (!picked) {
     return {
       map: true,
-      text: floorHead(scene) + "第" + scene.floor + "层，证据不足或存在冲突，请露出完整地图和尽头。",
+      text: scene.floor === 3 ? "第三层布局未确认，请露出顶部区域名、完整地图和险路恶敌。" : floorHead(scene) + "第" + scene.floor + "层，证据不足或存在冲突，请露出完整地图和尽头。",
       wait: 1000,
       floor: scene.floor,
       layoutId: "",
@@ -359,6 +382,7 @@ function buildReport(scene, previous = null) {
   var nodes = slots.map(function (slot) {
     var label = slot.label;
     if (!label) label = slot.groups.length ? "未知" : "类型未认出";
+    if (scene.floor === 3 && !slot.observed && !slot.label) label = "未观测";
     return {
       c: slot.c,
       r: slot.r,
@@ -366,6 +390,7 @@ function buildReport(scene, previous = null) {
       dr: slot.dr,
       distance: slot.distance,
       surveyDistance: slot.surveyDistance,
+      ferocity: slot.appearance === "purple-ferocity",
       mystery: slot.appearance === "unknown-mystery" || (slot.ch === "o" && slot.appearance === "end"),
       label: label,
       observed: slot.observed,
@@ -431,7 +456,7 @@ function settle(floor, slots, seen) {
     guard += 1;
     var open = [];
     slots.forEach(function (slot) {
-      if (slot.label) return;
+      if (slot.label || (floor === 3 && !slot.observed)) return;
       slot.groups = unknownGroups(floor, slot.distance, seen, slot.appearance, slot.ch, slot.surveyDistance);
       slot.list = [];
       slot.groups.forEach(function (group) {
@@ -449,6 +474,8 @@ function settle(floor, slots, seen) {
       }
       open.push(slot);
     });
+    // 第三层保留未知状态，单候选也只提供估计，不写成已探索事件。
+    if (floor === 3) return;
     var changed = false;
     Object.keys(rules.LEAST).forEach(function (name) {
       var least = rules.LEAST[name][floor];

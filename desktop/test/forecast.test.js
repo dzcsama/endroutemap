@@ -25,7 +25,7 @@ function close(x, y) {
 test("数据表按同层同距计算分母，零观测不作为硬排除", () => {
   assert.deepEqual(
     Object.values(source.floors).map((f) => f.mapSampleCount),
-    [4269, 4315, 3859],
+    [4269, 4315, 4167, 3859],
   );
   const { rows } = forecast(4, [unknown(1, 5), unknown(2, 3)], {});
   assert.equal(rows["1,0"].samples, 4637);

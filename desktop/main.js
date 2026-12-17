@@ -131,7 +131,7 @@ async function analyzeImage(dataUrl, detail, ticket, live = false) {
   const size = image.getSize();
   const bgra = image.toBitmap();
   const scene = see.readScene(bgra, size.width, size.height);
-  if (scene.map && scene.cells?.length && [1,2,4].includes(scene.floor)) {
+  if (scene.map && scene.cells?.length && [1,2,3,4].includes(scene.floor)) {
     let frame = { ...size, pixels: bgra };
     if (detail) {
       const original = nativeImage.createFromDataURL(detail);

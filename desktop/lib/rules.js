@@ -1,4 +1,4 @@
-/* 第 1、2、4 层的排除. 第 3、5 层暂不处理.
+/* 第 1 至 4 层的排除. 第 5 层暂不处理.
    桌面预测使用公开步数频次与数量规则，结果是模型估计。 */
 var MYSTERY = [
   "诡意行商", "秘境行商", "安全的角落", "不期而遇", "得偿所愿",
@@ -15,7 +15,7 @@ var COMBAT = {
   "“居民”据点": true
 };
 
-/* 距离: null 不出现, undetermined 不按距离排除. 只收第 1、2、4 层. */
+/* 距离: null 不出现, undetermined 不按距离排除. 只收第 1 至 4 层. */
 var DISTANCE = {
   "作战": { 1: [1, 4], 2: [1, 7], 4: [1, 15] },
   "紧急作战": { 1: [2, 4], 2: [3, 7], 4: [3, 15] },
@@ -59,7 +59,20 @@ var LIMIT = {
   "险路尽头": { 1: 2, 2: 2, 4: 3 }
 };
 
-var MYSTERY_MAX = { 1: 6, 2: 9, 4: 14 };
+// 第三层按 hlsh-helper 生成规则。只有诡秘与凶戾会进未知池，恶敌由布局识别。
+const thirdRules = {
+  "作战": [1,15,4], "紧急作战": [3,15,3], "险路恶敌": [5,8,1],
+  "诡意行商": [3,8,1], "秘境行商": [3,6,1], "安全的角落": [3,6,1],
+  "不期而遇": [1,15,3], "得偿所愿": [4,15,3], "失与得": [3,6,1],
+  "先行一步": [2,4,1], "误入奇境": [5,6,1], "狭路相逢": [2,4,1],
+  "应急助力": [4,15,1], "曲折密道": [1,15,2], "羽瞰点": [4,7,1]
+};
+for (const name of Object.keys(DISTANCE)) {
+  const rule = thirdRules[name];
+  DISTANCE[name][3] = rule ? rule.slice(0,2) : null;
+  LIMIT[name][3] = rule?.[2] || 0;
+}
+var MYSTERY_MAX = { 1: 6, 2: 9, 3: 13, 4: 14 };
 
 /* 数量下限. 只写大于 0 的. 下限没满、且只剩这么多格还可能是它时, 这些格定死. */
 var LEAST = {
@@ -70,9 +83,9 @@ var LEAST = {
 };
 
 function floorState(floor) {
-  if (floor === 3 || floor === 5) return "第3层和第5层暂不处理";
+  if (floor === 5) return "第5层暂不处理";
   if (floor === 6) return "第6层不做";
-  if (floor !== 1 && floor !== 2 && floor !== 4) return "只处理第1、2、4层";
+  if (floor !== 1 && floor !== 2 && floor !== 3 && floor !== 4) return "只处理第1至4层";
   return "";
 }
 
@@ -121,19 +134,22 @@ function candidates(input) {
 
 // 以混合进制编码每类已分配数。另用低位掩码记录相邻诡意行商的禁放位置。
 // 每条路径的质量为各格权重乘积，前向累积、反向求和，一次求出全部边缘分布。
-function solveMystery({ floor, seen = {}, slots = [] }) {
+function solveMystery(input) {
+  return solveGroup(input, MYSTERY, MYSTERY_MAX[input.floor]);
+}
+function solveGroup({ floor, seen = {}, slots = [] }, pool, max) {
   const reason = floorState(floor);
   if (reason) return { ok: false, reason };
   const invalid = { ok: false, reason: "观测与数量规则冲突，请核对截图。" };
   if (
-    slots.length + mysterySeen(seen) > MYSTERY_MAX[floor] ||
-    MYSTERY.some((name) => (seen[name] || 0) > LIMIT[name][floor])
+    slots.length + pool.reduce((total,name) => total + (seen[name] || 0),0) > max ||
+    pool.some((name) => (seen[name] || 0) > LIMIT[name][floor])
   )
     return invalid;
   const maskBase = 2 ** slots.length;
   let stride = maskBase;
   const types = new Map();
-  for (const name of MYSTERY) {
+  for (const name of pool) {
     const used = seen[name] || 0;
     const cap = Math.min(LIMIT[name][floor] - used, slots.filter((s) => s.list.includes(name)).length);
     const need = Math.max(0, (LEAST[name]?.[floor] || 0) - used);
@@ -214,31 +230,44 @@ function solveMystery({ floor, seen = {}, slots = [] }) {
 const frequencies = require("./node-counts.json");
 function forecast(floor, nodes, seen) {
   const source = frequencies.floors[floor];
-  const slots = [];
-  for (const n of nodes) {
-    if (!n.observed || !n.mystery || !["未知", "类型未认出"].includes(n.label)) continue;
-    const list = n.groups.find((g) => g.name === "诡秘")?.list || [];
-    const counts = {};
-    let samples = 0;
-    for (const [name, row] of Object.entries(source.counts)) {
-      counts[name] = row[n.surveyDistance] || 0;
-      samples += counts[name];
-    }
-    const weights = Object.fromEntries(list.map((name) => [name, (counts[name] || 0) + 1]));
-    slots.push({ key: n.c + "," + n.r, c: n.c, r: n.r, list, counts, samples, weights });
-  }
-  const solved = solveMystery({ floor, slots, seen });
   const rows = {};
-  if (solved.ok)
+  const errors = [];
+  const events = MYSTERY.filter(name => LIMIT[name][floor] > 0);
+  function estimate(pool, group, max) {
+    const slots = [];
+    for (const n of nodes) {
+      if (!n.observed || !(group === "诡秘" ? n.mystery : n.ferocity) ||
+          !["未知", "类型未认出"].includes(n.label)) continue;
+      const list = n.groups.find(g => g.name === group)?.list || [];
+      const counts = {};
+      let samples = 0;
+      for (const name of pool) {
+        counts[name] = source.counts[name]?.[n.surveyDistance] || 0;
+        samples += counts[name];
+      }
+      const weights = Object.fromEntries(list.map(name => [name, (counts[name] || 0) + 1]));
+      slots.push({ key: n.c + "," + n.r, c: n.c, r: n.r, list, counts, samples, weights });
+    }
+    const solved = solveGroup({ floor, slots, seen }, pool, max);
+    if (!solved.ok) {
+      errors.push(group + " · " + solved.reason);
+      return;
+    }
     slots.forEach(({ key, counts, samples }, i) => {
-      rows[key] = { samples, counts, probs: solved.results[i] };
+      rows[key] = { group, samples, counts, probs: solved.results[i] };
     });
+  }
+  estimate(MYSTERY,"诡秘",MYSTERY_MAX[floor]);
+  if (floor === 3) {
+    estimate(PURPLE_FEROCITY,"凶戾",7);
+    events.push(...PURPLE_FEROCITY);
+  }
   return {
     rows,
-    reason: solved.reason || "",
+    reason: errors.join(" "),
     maps: source.mapSampleCount,
-    events: MYSTERY.filter((name) => LIMIT[name][floor] > 0),
-    limits: Object.fromEntries(MYSTERY.map((name) => [name, LIMIT[name][floor]])),
+    events,
+    limits: Object.fromEntries(events.map(name => [name, LIMIT[name][floor]])),
   };
 }
 

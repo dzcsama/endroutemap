@@ -6,8 +6,8 @@ const { loadLayouts } = require("../lib/report");
 
 test("图鉴中每个节点都可沿高亮边从出生点走到，步数与识别共用的距离计算一致", () => {
   const maps = atlas(loadLayouts(), distances);
-  assert.equal(maps.length, 23);
-  assert.equal(maps.flatMap((m) => m.nodes).length, 554);
+  assert.equal(maps.length, 33);
+  assert.equal(maps.flatMap((m) => m.nodes).length, 850);
   for (const map of maps) {
     const start = map.nodes.find((n) => n.label === "起点");
     assert.ok(map.nodes.every((n) => n.label && n.groups.length === 0));

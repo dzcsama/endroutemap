@@ -33,10 +33,12 @@ function createBoard() {
     lines = [],
     zoom = 1,
     active = "",
+    guesses = true,
     signature = "";
   const tones = {
     起点: "origin",
     险路尽头: "exit",
+    险路恶敌: "boss",
     林间空地: "clearing",
     人物: "player",
     类型未定: "neutral",
@@ -74,11 +76,24 @@ function createBoard() {
   }
   function detail(path) {
     const n = data.nodes.find((item) => key(item) === selected);
+    const terminal = data.floor === 3 ? "险路恶敌" : "险路尽头";
     const ends = data.nodes
-      .filter((item) => item.label === "险路尽头")
+      .filter((item) => item.label === terminal)
       .sort((a, b) => a.distance - b.distance);
     const scroll = info.scrollTop;
     info.replaceChildren();
+    if (data.floor === 3 && data.forecast) {
+      const toggle = button("逐格推测", "guess-toggle", () => {
+        guesses = !guesses;
+        toggle.setAttribute("aria-pressed", guesses);
+        toggle.lastElementChild.textContent = guesses ? "已开启" : "已关闭";
+        previewGuesses();
+      });
+      toggle.setAttribute("aria-pressed", guesses);
+      toggle.append(el("span", "", guesses ? "已开启" : "已关闭"));
+      info.append(toggle);
+      if (data.forecast.reason) info.append(el("p", "muted", data.forecast.reason));
+    }
     if (n) {
       const header = el("div", "node-head");
       const badge = el("span", "emblem");
@@ -118,12 +133,29 @@ function createBoard() {
         info.append(el("p", "muted", "根据距离和事件数量推断，仍需在游戏中确认。"));
       if (n.label === "类型未定") info.append(el("p", "muted", "此处有节点，具体事件随对局变化。"));
       const estimate = data.forecast?.rows[key(n)];
-      if (estimate)
-        info.append(el("p", "muted", "统计距离 " + n.surveyDistance + " 步 · 下方为样本加权估计"));
+      if (estimate) {
+        const basis =
+          data.floor === 3
+            ? "出生点沿路 " +
+              n.distance +
+              " 步 · 同距" +
+              estimate.group +
+              " " +
+              estimate.samples +
+              " 条记录。已结合本层数量上限，百分比为估计值。"
+            : "统计距离 " + n.surveyDistance + " 步 · 下方为样本加权估计";
+        info.append(el("p", "muted", basis));
+      } else if (data.floor === 3 && n.observed === false && !n.memory && n.source !== "布局") {
+        info.append(el("p", "muted", "仅按布局补全，无法确认类别，暂不推测。"));
+      }
       for (const group of n.groups) {
         info.append(el("div", "section-title", group.name + "候选 · " + group.list.length));
         const list = el("div", "choices");
-        for (const name of group.list) {
+        const names =
+          estimate && data.floor === 3
+            ? [...group.list].sort((a, b) => (estimate.probs[b] || 0) - (estimate.probs[a] || 0))
+            : group.list;
+        for (const name of names) {
           const item = el("div", "candidate", name);
           if (estimate) {
             const p = estimate.probs[name];
@@ -146,9 +178,18 @@ function createBoard() {
         ? data.nodes.length + " 个节点　·　" + data.links.length + " 条通路"
         : "已观测 " + count + " 格　·　补全 " + (data.nodes.length - count) + " 格";
       summary.append(el("p", "", text));
-      info.append(summary, el("p", "muted", "选择地图上的节点，查看从出生点出发的最短路线。"));
+      info.append(
+        summary,
+        el(
+          "p",
+          "muted",
+          data.floor === 3 && data.forecast
+            ? "「推」标出每格最可能的事件。同名首选可能互斥。点击格子比较候选，或到「重点节点」比较位置。"
+            : "选择地图上的节点，查看从出生点出发的最短路线。",
+        ),
+      );
     }
-    info.append(el("div", "section-title", "险路尽头　/　" + ends.length));
+    info.append(el("div", "section-title", terminal + "　/　" + ends.length));
     ends.forEach((node, i) => {
       const jump = button("", "jump", () => {
         info.scrollTop = 0;
@@ -157,7 +198,7 @@ function createBoard() {
       jump.setAttribute("aria-pressed", selected === key(node));
       jump.append(
         nodeImage(node),
-        el("span", "", "尽头 " + (i + 1)),
+        el("span", "", data.floor === 3 ? terminal : "尽头 " + (i + 1)),
         el("small", "", "(" + node.dc + ", " + node.dr + ")"),
         el("b", "", step(node)),
         icon("arrow"),
@@ -171,9 +212,33 @@ function createBoard() {
     if (p > 0.999 && p < 1 - 1e-9) return ">99.9%";
     return Math.min(100, Math.round(p * 1000) / 10) + "%";
   }
+  function previewGuesses() {
+    resetMarks();
+    if (!guesses || data.floor !== 3 || !data.forecast) return;
+    for (const [k, row] of Object.entries(data.forecast.rows)) {
+      const ranked = Object.entries(row.probs).sort((a, b) => b[1] - a[1]);
+      if (!ranked.length || (ranked[1] && percent(ranked[0][1]) === percent(ranked[1][1]))) continue;
+      const [name, p] = ranked[0];
+      const b = cells.get(k);
+      b.classList.add("guess");
+      b.append(
+        el("span", "caption guess-text", name),
+        el(
+          "span",
+          "deduced guess-tag",
+          "推 " + (p < 0.01 ? "<1" : p > 0.99 && p < 1 - 1e-9 ? ">99" : Math.round(100 * p)) + "%",
+        ),
+      );
+      b.title += " · 推测" + name + " " + percent(p);
+      b.setAttribute("aria-label", b.title);
+    }
+    id("map-target").hidden = !map.querySelector(".guess");
+    id("map-target").textContent = "逐格推测";
+  }
   function resetMarks() {
     for (const b of cells.values()) {
-      b.classList.remove("has-odds", "best", "located", "alternative");
+      b.querySelectorAll(".guess-text,.guess-tag").forEach((n) => n.remove());
+      b.classList.remove("guess", "has-odds", "best", "located", "alternative");
       b.querySelector(".percent")?.remove();
       b.title = b.dataset.baseTitle;
       b.setAttribute("aria-label", b.title);
@@ -220,7 +285,7 @@ function createBoard() {
         ? ""
         : known.length >= limit
           ? "已达到当前规则上限。"
-          : "已观测的未知诡秘中没有该目标的候选格。";
+          : "已观测的未知格中没有该目标的候选。";
     }
   }
   function location(node, value, rank) {
@@ -261,6 +326,10 @@ function createBoard() {
     const list = id("locations");
     list.replaceChildren();
     id("target-title").textContent = active + " · " + candidates.length + " 格候选";
+    id("distance-note").textContent =
+      data.floor === 3
+        ? "按出生点沿通路的最短步数查表。诡秘和凶戾分开估算，同距记录只比较同一类别。"
+        : "只估算可见的未知诡秘。统计步数将同一尽头的入口互连，路线步数仍按实际小径。同距记录为该目标观测次数 / 该距离全部诡秘观测次数。";
     id("sample-note").textContent =
       "路标档案馆 · 本层 " + forecast.maps.toLocaleString("zh-CN") + " 张地图";
     id("constraint-note").textContent = forecast.reason;
@@ -294,6 +363,7 @@ function createBoard() {
     id("detail-tab").setAttribute("aria-pressed", !on);
     id("odds-tab").setAttribute("aria-pressed", on);
     if (on) distribution();
+    else if (data) previewGuesses();
     else resetMarks();
   }
   id("detail-tab").onclick = () => tab(false);
@@ -403,7 +473,8 @@ function createBoard() {
     signature = sig;
     const same = data?.layoutId === result.layoutId && !!data?.atlas === !!result.atlas;
     const eventName = same ? active : "";
-    const wasOdds = same ? !events.hidden : !!result.forecast;
+    const wasOdds = same ? !events.hidden : !!result.forecast && result.floor !== 3;
+    if (!same) guesses = true;
     if (!same) {
       selected = "";
       zoom = 1;

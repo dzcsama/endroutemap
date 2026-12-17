@@ -83,7 +83,7 @@ var none = rules.mysteryChance({
 check("作战不能查诡秘概率", none.ok === false);
 
 var skip = rules.candidates({ floor: 3, distance: 2, appearance: "purple-ferocity", seen: {} });
-check("第3层暂不处理", skip.ok === false);
+check("三层两步凶戾只有普通作战", skip.ok && skip.list.join() === "作战");
 
 var dist = graph.distances([[[0, 0], [1, 0]], [[1, 0], [1, 1]]], [0, 0]);
 check("沿通路两步", dist["1,1"] === 2);
